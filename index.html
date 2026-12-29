@@ -50,7 +50,7 @@
         </svg>
         <div class="wind-gauge-readout">
           <span class="wind-gauge-value" id="windValue">0 kt</span>
-          <span class="wind-gauge-label">Wind</span>
+          <span class="wind-gauge-label" id="windTargetLabel">Target 30 kt</span>
         </div>
       </div>
 
@@ -107,6 +107,50 @@
         <span class="water-tick" style="bottom: 25%"></span>
       </div>
       <span class="water-value" id="waterValue">22%</span>
+    </aside>
+
+    <!-- Right Tower Wind Gauge Rack (Phase 7) -->
+    <aside class="gauge-rack" id="gaugeRack" aria-label="Tower wind speed gauges">
+      <div class="gauge-rack-head">
+        <span class="water-hud-label">Towers</span>
+        <span class="eq-badge" id="equalizedBadge">SYNCED</span>
+      </div>
+      <div class="tower-gauge" id="towerGauge0">
+        <span class="tower-label">Cups</span>
+        <svg class="tower-svg" viewBox="0 0 64 38" width="64" height="38" aria-hidden="true">
+          <path d="M 8 32 A 24 24 0 0 1 56 32" fill="none" stroke="rgba(255,224,150,0.16)" stroke-width="5" stroke-linecap="round" />
+          <line id="gTarget0" x1="32" y1="6" x2="32" y2="14" stroke="#72d6ce" stroke-width="2.2" stroke-linecap="round" transform="rotate(0 32 32)" />
+          <g id="gNeedle0" transform="rotate(-90 32 32)">
+            <line x1="32" y1="32" x2="32" y2="12" stroke="#fff3c4" stroke-width="2" stroke-linecap="round" />
+          </g>
+          <circle cx="32" cy="32" r="2.8" fill="#f2a42f" />
+        </svg>
+        <span class="tower-readout" id="gRead0">0/28</span>
+      </div>
+      <div class="tower-gauge" id="towerGauge1">
+        <span class="tower-label">Vane</span>
+        <svg class="tower-svg" viewBox="0 0 64 38" width="64" height="38" aria-hidden="true">
+          <path d="M 8 32 A 24 24 0 0 1 56 32" fill="none" stroke="rgba(255,224,150,0.16)" stroke-width="5" stroke-linecap="round" />
+          <line id="gTarget1" x1="32" y1="6" x2="32" y2="14" stroke="#72d6ce" stroke-width="2.2" stroke-linecap="round" transform="rotate(0 32 32)" />
+          <g id="gNeedle1" transform="rotate(-90 32 32)">
+            <line x1="32" y1="32" x2="32" y2="12" stroke="#fff3c4" stroke-width="2" stroke-linecap="round" />
+          </g>
+          <circle cx="32" cy="32" r="2.8" fill="#f2a42f" />
+        </svg>
+        <span class="tower-readout" id="gRead1">0/32</span>
+      </div>
+      <div class="tower-gauge" id="towerGauge2">
+        <span class="tower-label">Louver</span>
+        <svg class="tower-svg" viewBox="0 0 64 38" width="64" height="38" aria-hidden="true">
+          <path d="M 8 32 A 24 24 0 0 1 56 32" fill="none" stroke="rgba(255,224,150,0.16)" stroke-width="5" stroke-linecap="round" />
+          <line id="gTarget2" x1="32" y1="6" x2="32" y2="14" stroke="#72d6ce" stroke-width="2.2" stroke-linecap="round" transform="rotate(0 32 32)" />
+          <g id="gNeedle2" transform="rotate(-90 32 32)">
+            <line x1="32" y1="32" x2="32" y2="12" stroke="#fff3c4" stroke-width="2" stroke-linecap="round" />
+          </g>
+          <circle cx="32" cy="32" r="2.8" fill="#f2a42f" />
+        </svg>
+        <span class="tower-readout" id="gRead2">0/24</span>
+      </div>
     </aside>
 
     <!-- Bottom Rotor Mechanism Selector + Resonance Meter -->

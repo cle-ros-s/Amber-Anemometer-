@@ -19,6 +19,28 @@
   const waterHud = document.getElementById("waterHud");
   const waterFill = document.getElementById("waterFill");
   const waterValue = document.getElementById("waterValue");
+  const windTargetLabel = document.getElementById("windTargetLabel");
+  const gaugeRack = document.getElementById("gaugeRack");
+  const towerEls = [
+    document.getElementById("towerGauge0"),
+    document.getElementById("towerGauge1"),
+    document.getElementById("towerGauge2"),
+  ];
+  const gNeedles = [
+    document.getElementById("gNeedle0"),
+    document.getElementById("gNeedle1"),
+    document.getElementById("gNeedle2"),
+  ];
+  const gTargets = [
+    document.getElementById("gTarget0"),
+    document.getElementById("gTarget1"),
+    document.getElementById("gTarget2"),
+  ];
+  const gReads = [
+    document.getElementById("gRead0"),
+    document.getElementById("gRead1"),
+    document.getElementById("gRead2"),
+  ];
   const rotorSelector = document.getElementById("rotorSelector");
   const rotorBtns = document.querySelectorAll(".rotor-btn");
   const burstWrap = document.getElementById("burstWrap");
@@ -711,7 +733,11 @@
     outerVel: 0,
     pointerActive: false,
 
-    // Entities
+    // Tower wind speed gauges (Current vs Target kt for Cups, Vane, Louver)
+    towerCurrent: [12, 12, 12],
+    towerTargets: [28, 32, 24],
+    equalizeCooldown: 0,
+    allEqualized: false,
     items: [],
     particles: [],
     waves: [],
@@ -760,8 +786,27 @@
     const knots = Math.round(state.windKnots);
     const windRatio = clamp(state.windKnots / 90, 0, 1);
     windValue.textContent = `${knots} kt`;
+    const avgTarget = Math.round((state.towerTargets[0] + state.towerTargets[1] + state.towerTargets[2]) / 3);
+    windTargetLabel.textContent = `Target ${avgTarget} kt`;
     windGaugeArc.style.strokeDashoffset = String(WIND_ARC_LEN * (1 - windRatio));
     windGaugeNeedle.setAttribute("transform", `rotate(${-90 + windRatio * 180} 58 56)`);
+
+    // Update all 3 Tower Wind Gauges
+    let syncedCount = 0;
+    for (let i = 0; i < 3; i++) {
+      const cur = clamp(state.towerCurrent[i], 0, 60);
+      const tgt = clamp(state.towerTargets[i], 0, 60);
+      const curAngle = -90 + (cur / 60) * 180;
+      const tgtAngle = -90 + (tgt / 60) * 180;
+      gNeedles[i].setAttribute("transform", `rotate(${curAngle} 32 32)`);
+      gTargets[i].setAttribute("transform", `rotate(${tgtAngle} 32 32)`);
+      gReads[i].textContent = `${Math.round(cur)}/${Math.round(tgt)}`;
+      const isEq = Math.abs(cur - tgt) <= 4.5;
+      towerEls[i].classList.toggle("is-equalized", isEq);
+      if (isEq) syncedCount++;
+    }
+    state.allEqualized = syncedCount === 3;
+    gaugeRack.classList.toggle("is-all-synced", state.allEqualized);
 
     timerValue.textContent = formatTime(state.elapsed);
     scoreValue.textContent = String(Math.floor(state.score));
@@ -793,6 +838,7 @@
   function setHudVisible(visible) {
     hud.classList.toggle("is-visible", visible);
     waterHud.classList.toggle("is-visible", visible);
+    gaugeRack.classList.toggle("is-visible", visible);
     rotorSelector.classList.toggle("is-visible", visible);
     burstWrap.classList.toggle("is-visible", visible);
   }
@@ -1135,6 +1181,31 @@
       if (wp.r <= view.rotorRadius * 0.55) {
         windParticles.splice(i, 1);
       }
+    }
+
+    // Update tower gauge currents from connected rotor mechanics
+    const t0Target = clamp(Math.abs(state.spinSpeed) * 2.4 + windAlign * 10, 0, 60);
+    const t1Target = clamp(state.windKnots * 0.65 + (1 - Math.abs(Math.sin(state.ringAngle))) * 14, 0, 60);
+    const t2Target = clamp(windAlign * 34 + Math.abs(state.outerVel) * 3.5 + 8, 0, 60);
+    state.towerCurrent[0] = lerp(state.towerCurrent[0], t0Target, Math.min(1, dt * 4));
+    state.towerCurrent[1] = lerp(state.towerCurrent[1], t1Target, Math.min(1, dt * 4));
+    state.towerCurrent[2] = lerp(state.towerCurrent[2], t2Target, Math.min(1, dt * 4));
+
+    if (state.equalizeCooldown > 0) {
+      state.equalizeCooldown -= dt;
+    } else if (state.mode === "playing" && state.allEqualized) {
+      state.equalizeCooldown = 4.5;
+      state.score += 250;
+      state.waterLevel = Math.max(6, state.waterLevel - 20);
+      audio.playBurst();
+      spawnParticles(view.cx, view.cy, 22, "#72d6ce", 70, 220, 2, 4.5, 0.3, 0.7);
+      spawnFloatingText(view.cx, view.cy - view.rotorRadius * 1.4, "GAUGES EQUALIZED +250", "#b7fff8");
+      // Shift to a fresh set of target wind speeds
+      state.towerTargets = [
+        Math.round(rand(16, 40)),
+        Math.round(rand(16, 40)),
+        Math.round(rand(14, 38)),
+      ];
     }
 
     state.windKnots = clamp((Math.abs(state.spinSpeed) - 0.8) * 3.8 + windAlign * 14, 0, 120);
