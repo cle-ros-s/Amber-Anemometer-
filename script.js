@@ -1163,6 +1163,7 @@
   }
 
   function completeLevel() {
+    if (state.mode !== "playing") return;
     const lvl = getCurrentLevel();
     state.mode = "gameover";
     if (Math.floor(state.score) > state.best) {
@@ -2669,6 +2670,11 @@
 
     const pt = getPointerAngleAndDist(e.clientX, e.clientY);
     const picked = pickRotorAtDistance(pt.dist);
+    const isTut = !!getCurrentLevel().isTutorial;
+    if ((!isTut && state.waterLevel >= 72) || state.resinLock[picked] > 0) {
+      audio.playTick();
+      return;
+    }
     selectRotor(picked, true);
 
     drag.active = true;
@@ -2691,6 +2697,10 @@
   canvas.addEventListener("pointermove", (e) => {
     if (state.mode !== "playing") return;
     if (!drag.active || drag.pointerId !== e.pointerId) return;
+    if (state.resinLock[state.selectedRotor] > 0) {
+      endDrag(e);
+      return;
+    }
 
     const pt = getPointerAngleAndDist(e.clientX, e.clientY);
     if (pt.dist < 10) return;
