@@ -1,0 +1,1522 @@
+(() => {
+  "use strict";
+
+  // -------------------------------------------------------------------------
+  // DOM References
+  // -------------------------------------------------------------------------
+  const canvas = document.getElementById("gameCanvas");
+  const ctx = canvas.getContext("2d");
+
+  const hud = document.getElementById("hud");
+  const windValue = document.getElementById("windValue");
+  const scoreValue = document.getElementById("scoreValue");
+  const bestValue = document.getElementById("bestValue");
+  const cupDotsEl = document.getElementById("cupDots");
+  const burstWrap = document.getElementById("burstWrap");
+  const burstFill = document.getElementById("burstFill");
+  const comboValue = document.getElementById("comboValue");
+
+  const titleOverlay = document.getElementById("titleOverlay");
+  const gameOverOverlay = document.getElementById("gameOverOverlay");
+  const startBtn = document.getElementById("startBtn");
+  const restartBtn = document.getElementById("restartBtn");
+
+  const finalScore = document.getElementById("finalScore");
+  const finalBest = document.getElementById("finalBest");
+  const finalPeak = document.getElementById("finalPeak");
+  const finalCaught = document.getElementById("finalCaught");
+
+  const muteBtn = document.getElementById("muteBtn");
+  const soundWave1 = document.getElementById("soundWave1");
+  const soundWave2 = document.getElementById("soundWave2");
+  const soundMuteX = document.getElementById("soundMuteX");
+
+  // -------------------------------------------------------------------------
+  // Constants & Helpers
+  // -------------------------------------------------------------------------
+  const TWO_PI = Math.PI * 2;
+  const BEST_STORAGE_KEY = "amber_anemometer_best_v1";
+
+  const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const rand = (min, max) => min + Math.random() * (max - min);
+
+  function normalizeAngle(a) {
+    while (a > Math.PI) a -= TWO_PI;
+    while (a < -Math.PI) a += TWO_PI;
+    return a;
+  }
+
+  function angleDiff(a, b) {
+    return normalizeAngle(a - b);
+  }
+
+  function seededRandom(seed) {
+    let s = seed >>> 0;
+    return () => {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+  }
+
+  function loadBestScore() {
+    try {
+      const saved = parseInt(localStorage.getItem(BEST_STORAGE_KEY) || "0", 10);
+      return Number.isFinite(saved) && saved > 0 ? saved : 0;
+    } catch {
+      return 0;
+    }
+  }
+
+  function saveBestScore(score) {
+    try {
+      localStorage.setItem(BEST_STORAGE_KEY, String(score));
+    } catch {
+      // Ignore storage errors in restricted contexts
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Procedural Web Audio (No external assets)
+  // -------------------------------------------------------------------------
+  class SoundEngine {
+    constructor() {
+      this.ctx = null;
+      this.muted = false;
+      this.windGain = null;
+      this.windFilter = null;
+    }
+
+    unlock() {
+      if (this.muted) return;
+      if (!this.ctx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        this.ctx = new AudioCtx();
+        this._setupWindBed();
+      }
+      if (this.ctx.state === "suspended") {
+        this.ctx.resume().catch(() => {});
+      }
+    }
+
+    _setupWindBed() {
+      if (!this.ctx) return;
+      const bufferSize = this.ctx.sampleRate * 2;
+      const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      let lastOut = 0;
+      for (let i = 0; i < bufferSize; i++) {
+        const white = Math.random() * 2 - 1;
+        // Soft brown-ish cavern wind noise
+        lastOut = (lastOut + 0.04 * white) / 1.04;
+        data[i] = lastOut * 2.4;
+      }
+
+      const noise = this.ctx.createBufferSource();
+      noise.buffer = buffer;
+      noise.loop = true;
+
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = "bandpass";
+      filter.frequency.value = 180;
+      filter.Q.value = 1.4;
+
+      const gain = this.ctx.createGain();
+      gain.gain.value = 0.0;
+
+      noise.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.ctx.destination);
+      noise.start();
+
+      this.windFilter = filter;
+      this.windGain = gain;
+    }
+
+    updateWind(speedRatio, isPlaying) {
+      if (!this.ctx || !this.windGain || !this.windFilter) return;
+      const now = this.ctx.currentTime;
+      const targetVol = this.muted ? 0 : (isPlaying ? 0.025 + speedRatio * 0.075 : 0.015);
+      const targetFreq = 160 + speedRatio * 480;
+      this.windGain.gain.setTargetAtTime(targetVol, now, 0.12);
+      this.windFilter.frequency.setTargetAtTime(targetFreq, now, 0.12);
+    }
+
+    playCatch(combo) {
+      if (this.muted || !this.ctx || this.ctx.state !== "running") return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      const baseFreq = 392 * Math.pow(1.06, Math.min(combo - 1, 14));
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(baseFreq, now);
+      osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.38, now + 0.12);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.09, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.23);
+    }
+
+    playDeflect() {
+      if (this.muted || !this.ctx || this.ctx.state !== "running") return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(620 + Math.random() * 140, now);
+      osc.frequency.exponentialRampToValueAtTime(280, now + 0.11);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.08, now + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.13);
+    }
+
+    playHit() {
+      if (this.muted || !this.ctx || this.ctx.state !== "running") return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(140, now);
+      osc.frequency.exponentialRampToValueAtTime(48, now + 0.28);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.14, now + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.31);
+    }
+
+    playBurst() {
+      if (this.muted || !this.ctx || this.ctx.state !== "running") return;
+      const now = this.ctx.currentTime;
+      const notes = [261.63, 329.63, 392.0, 523.25];
+      notes.forEach((freq, i) => {
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(freq, now + i * 0.03);
+        osc.frequency.exponentialRampToValueAtTime(freq * 1.12, now + 0.55);
+        gain.gain.setValueAtTime(0.001, now + i * 0.03);
+        gain.gain.linearRampToValueAtTime(0.06, now + i * 0.03 + 0.04);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now + i * 0.03);
+        osc.stop(now + 0.66);
+      });
+    }
+
+    toggleMute() {
+      this.muted = !this.muted;
+      soundWave1.style.display = this.muted ? "none" : "";
+      soundWave2.style.display = this.muted ? "none" : "";
+      soundMuteX.style.display = this.muted ? "" : "none";
+      if (!this.muted) {
+        this.unlock();
+      } else if (this.windGain && this.ctx) {
+        this.windGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.06);
+      }
+    }
+  }
+
+  const audio = new SoundEngine();
+
+  // -------------------------------------------------------------------------
+  // Viewport & Offscreen Amber Cavern Background Cache
+  // -------------------------------------------------------------------------
+  const bgCanvas = document.createElement("canvas");
+  const bgCtx = bgCanvas.getContext("2d");
+
+  const view = {
+    width: 1,
+    height: 1,
+    dpr: 1,
+    cx: 0.5,
+    cy: 0.5,
+    scale: 1,
+    ringRadius: 110,
+    rotorRadius: 56,
+  };
+
+  let crystalPositions = [];
+
+  function resize() {
+    const rect = canvas.parentElement.getBoundingClientRect();
+    view.width = Math.max(1, Math.floor(rect.width));
+    view.height = Math.max(1, Math.floor(rect.height));
+    view.dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    canvas.width = Math.round(view.width * view.dpr);
+    canvas.height = Math.round(view.height * view.dpr);
+    ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
+
+    bgCanvas.width = canvas.width;
+    bgCanvas.height = canvas.height;
+    bgCtx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
+
+    const minDim = Math.min(view.width, view.height);
+    view.scale = clamp(minDim / 720, 0.52, 1.35);
+    view.cx = view.width * 0.5;
+    view.cy = view.height * 0.5;
+    view.rotorRadius = clamp(minDim * 0.115, 42, 82);
+    view.ringRadius = view.rotorRadius * 1.98;
+
+    renderAmberCavernBackground();
+    seedAmbientMotes();
+  }
+
+  function drawCrystalCluster(g, x, y, baseAngle, size, rng) {
+    const shardCount = 3 + Math.floor(rng() * 3);
+    for (let i = 0; i < shardCount; i++) {
+      const spread = (i - (shardCount - 1) / 2) * 0.34 + (rng() - 0.5) * 0.14;
+      const angle = baseAngle + spread;
+      const len = size * (0.55 + rng() * 0.72) * (1 - Math.abs(spread) * 0.35);
+      const halfW = len * (0.18 + rng() * 0.08);
+
+      g.save();
+      g.translate(x, y);
+      g.rotate(angle);
+
+      // Soft warm glow behind crystal
+      const glow = g.createRadialGradient(0, -len * 0.45, 2, 0, -len * 0.45, len * 0.95);
+      glow.addColorStop(0, "rgba(255, 192, 72, 0.34)");
+      glow.addColorStop(0.6, "rgba(217, 108, 18, 0.12)");
+      glow.addColorStop(1, "rgba(217, 108, 18, 0)");
+      g.fillStyle = glow;
+      g.beginPath();
+      g.arc(0, -len * 0.45, len * 0.95, 0, TWO_PI);
+      g.fill();
+
+      // Crystal body polygon
+      const grad = g.createLinearGradient(-halfW, -len, halfW, 0);
+      grad.addColorStop(0, "#fff0ba");
+      grad.addColorStop(0.32, "#f3a830");
+      grad.addColorStop(0.75, "#b3540d");
+      grad.addColorStop(1, "#5e2505");
+
+      g.fillStyle = grad;
+      g.beginPath();
+      g.moveTo(0, -len);
+      g.lineTo(halfW, -len * 0.3);
+      g.lineTo(halfW * 0.65, 2);
+      g.lineTo(-halfW * 0.65, 2);
+      g.lineTo(-halfW, -len * 0.34);
+      g.closePath();
+      g.fill();
+
+      // Inner translucent facet highlight
+      g.fillStyle = "rgba(255, 244, 198, 0.36)";
+      g.beginPath();
+      g.moveTo(0, -len);
+      g.lineTo(halfW * 0.28, -len * 0.28);
+      g.lineTo(-halfW * 0.45, -len * 0.34);
+      g.closePath();
+      g.fill();
+
+      g.strokeStyle = "rgba(255, 224, 140, 0.42)";
+      g.lineWidth = 1;
+      g.stroke();
+
+      g.restore();
+    }
+  }
+
+  function renderAmberCavernBackground() {
+    const w = view.width;
+    const h = view.height;
+    const rng = seededRandom(20261229);
+    crystalPositions = [];
+
+    // 1. Deep amber cavern atmospheric base
+    const baseGrad = bgCtx.createRadialGradient(
+      w * 0.5,
+      h * 0.44,
+      Math.min(w, h) * 0.06,
+      w * 0.5,
+      h * 0.5,
+      Math.max(w, h) * 0.78
+    );
+    baseGrad.addColorStop(0, "#6d330c");
+    baseGrad.addColorStop(0.28, "#471e07");
+    baseGrad.addColorStop(0.62, "#240e04");
+    baseGrad.addColorStop(1, "#0d0401");
+    bgCtx.fillStyle = baseGrad;
+    bgCtx.fillRect(0, 0, w, h);
+
+    // 2. Subtle distant cavern strata ridges
+    for (let layer = 0; layer < 3; layer++) {
+      const alpha = 0.28 - layer * 0.06;
+      const bandY = h * (0.24 + layer * 0.2);
+      bgCtx.fillStyle = `rgba(${28 - layer * 5}, ${11 - layer * 2}, 4, ${alpha})`;
+      bgCtx.beginPath();
+      bgCtx.moveTo(0, h);
+      const steps = 16;
+      for (let i = 0; i <= steps; i++) {
+        const px = (i / steps) * w;
+        const py =
+          bandY +
+          Math.sin(i * 0.9 + layer * 1.7) * h * 0.06 +
+          (rng() - 0.5) * h * 0.05;
+        bgCtx.lineTo(px, py);
+      }
+      bgCtx.lineTo(w, h);
+      bgCtx.closePath();
+      bgCtx.fill();
+    }
+
+    // 3. Soft diagonal volumetric light shafts pouring through amber fissures
+    bgCtx.save();
+    const shaftSpecs = [
+      { x: 0.22, width: 0.12, tilt: 0.18, alpha: 0.075 },
+      { x: 0.52, width: 0.18, tilt: 0.06, alpha: 0.095 },
+      { x: 0.78, width: 0.11, tilt: -0.14, alpha: 0.065 },
+    ];
+    for (const s of shaftSpecs) {
+      const topX = w * s.x;
+      const topW = w * s.width;
+      const botX = topX + h * s.tilt;
+      const botW = topW * 1.9;
+      const sg = bgCtx.createLinearGradient(topX, 0, botX, h);
+      sg.addColorStop(0, `rgba(255, 210, 112, ${s.alpha * 1.4})`);
+      sg.addColorStop(0.55, `rgba(235, 138, 32, ${s.alpha * 0.75})`);
+      sg.addColorStop(1, "rgba(235, 138, 32, 0)");
+      bgCtx.fillStyle = sg;
+      bgCtx.beginPath();
+      bgCtx.moveTo(topX - topW * 0.5, 0);
+      bgCtx.lineTo(topX + topW * 0.5, 0);
+      bgCtx.lineTo(botX + botW * 0.5, h);
+      bgCtx.lineTo(botX - botW * 0.5, h);
+      bgCtx.closePath();
+      bgCtx.fill();
+    }
+    bgCtx.restore();
+
+    // 4. Distant glowing amber veins on cavern walls
+    bgCtx.save();
+    bgCtx.strokeStyle = "rgba(247, 174, 58, 0.16)";
+    bgCtx.lineWidth = 2;
+    for (let v = 0; v < 6; v++) {
+      const startX = v < 3 ? rng() * w * 0.35 : w * 0.65 + rng() * w * 0.35;
+      const startY = h * (0.12 + rng() * 0.72);
+      bgCtx.beginPath();
+      bgCtx.moveTo(startX, startY);
+      let vx = startX;
+      let vy = startY;
+      for (let seg = 0; seg < 4; seg++) {
+        vx += (v < 3 ? 1 : -1) * (18 + rng() * 34) * view.scale;
+        vy += (rng() - 0.5) * 46 * view.scale;
+        bgCtx.lineTo(vx, vy);
+      }
+      bgCtx.stroke();
+    }
+    bgCtx.restore();
+
+    // 5. Recessed stalactite arch (far silhouette)
+    drawCavernRing(bgCtx, w, h, 0.085, "#2b1206", 0.58, rng);
+
+    // 6. Glowing amber crystal clusters tucked along walls & floor
+    const clusterAnchors = [
+      { x: 0.07, y: 0.24, angle: Math.PI * 0.62, size: 52 },
+      { x: 0.11, y: 0.76, angle: Math.PI * 0.2, size: 60 },
+      { x: 0.24, y: 0.94, angle: -0.1, size: 48 },
+      { x: 0.77, y: 0.93, angle: 0.14, size: 50 },
+      { x: 0.91, y: 0.72, angle: -Math.PI * 0.22, size: 58 },
+      { x: 0.92, y: 0.25, angle: -Math.PI * 0.65, size: 46 },
+      { x: 0.29, y: 0.06, angle: Math.PI * 0.95, size: 38 },
+      { x: 0.73, y: 0.05, angle: -Math.PI * 0.92, size: 42 },
+    ];
+    for (const c of clusterAnchors) {
+      const cx = w * c.x;
+      const cy = h * c.y;
+      drawCrystalCluster(bgCtx, cx, cy, c.angle, c.size * view.scale, rng);
+      crystalPositions.push({ x: cx, y: cy, r: c.size * view.scale * 1.15, phase: rng() * TWO_PI });
+    }
+
+    // 7. Foreground cavern frame: stalactites, stalagmites & jagged side walls
+    drawCavernRing(bgCtx, w, h, 0.055, "#110502", 1.0, rng);
+
+    // 8. Soft rim highlight along the inner top/bottom cave rock edges
+    const vignette = bgCtx.createRadialGradient(
+      w * 0.5,
+      h * 0.5,
+      Math.min(w, h) * 0.34,
+      w * 0.5,
+      h * 0.5,
+      Math.max(w, h) * 0.76
+    );
+    vignette.addColorStop(0, "rgba(0, 0, 0, 0)");
+    vignette.addColorStop(1, "rgba(8, 2, 0, 0.62)");
+    bgCtx.fillStyle = vignette;
+    bgCtx.fillRect(0, 0, w, h);
+  }
+
+  function drawCavernRing(g, w, h, edgeRatio, color, opacity, rng) {
+    g.save();
+    g.globalAlpha = opacity;
+    g.fillStyle = color;
+
+    // Ceiling & stalactites
+    g.beginPath();
+    g.moveTo(0, 0);
+    g.lineTo(w, 0);
+    const topCount = 26;
+    for (let i = topCount; i >= 0; i--) {
+      const t = i / topCount;
+      const x = t * w;
+      const edgeDist = Math.abs(t - 0.5) * 2;
+      const arch = Math.pow(edgeDist, 1.7) * h * 0.14;
+      const spike = i % 2 === 0 ? rng() * h * edgeRatio * 1.35 : rng() * h * edgeRatio * 0.45;
+      g.lineTo(x, arch + spike + h * 0.012);
+    }
+    g.closePath();
+    g.fill();
+
+    // Floor & stalagmites
+    g.beginPath();
+    g.moveTo(0, h);
+    g.lineTo(w, h);
+    const botCount = 24;
+    for (let i = botCount; i >= 0; i--) {
+      const t = i / botCount;
+      const x = t * w;
+      const edgeDist = Math.abs(t - 0.5) * 2;
+      const rise = Math.pow(edgeDist, 1.8) * h * 0.12;
+      const spike = i % 2 === 0 ? rng() * h * edgeRatio * 1.1 : rng() * h * edgeRatio * 0.36;
+      g.lineTo(x, h - (rise + spike + h * 0.01));
+    }
+    g.closePath();
+    g.fill();
+
+    // Left rocky cavern wall
+    g.beginPath();
+    g.moveTo(0, 0);
+    const sideCount = 14;
+    for (let i = 0; i <= sideCount; i++) {
+      const t = i / sideCount;
+      const y = t * h;
+      const edgeDist = Math.abs(t - 0.5) * 2;
+      const jut = Math.pow(edgeDist, 1.5) * w * 0.095 + rng() * w * edgeRatio * 0.72;
+      g.lineTo(jut + w * 0.008, y);
+    }
+    g.lineTo(0, h);
+    g.closePath();
+    g.fill();
+
+    // Right rocky cavern wall
+    g.beginPath();
+    g.moveTo(w, 0);
+    for (let i = 0; i <= sideCount; i++) {
+      const t = i / sideCount;
+      const y = t * h;
+      const edgeDist = Math.abs(t - 0.5) * 2;
+      const jut = Math.pow(edgeDist, 1.5) * w * 0.095 + rng() * w * edgeRatio * 0.72;
+      g.lineTo(w - (jut + w * 0.008), y);
+    }
+    g.lineTo(w, h);
+    g.closePath();
+    g.fill();
+
+    g.restore();
+  }
+
+  // -------------------------------------------------------------------------
+  // Ambient Cavern Motes & Swirling Wind Ribbons
+  // -------------------------------------------------------------------------
+  const motes = [];
+  const windRibbons = [];
+
+  function seedAmbientMotes() {
+    motes.length = 0;
+    const count = Math.round(clamp((view.width * view.height) / 22000, 26, 65));
+    for (let i = 0; i < count; i++) {
+      motes.push({
+        x: Math.random() * view.width,
+        y: Math.random() * view.height,
+        r: rand(1.1, 3.2) * view.scale,
+        vx: rand(8, 28),
+        vy: rand(-10, 10),
+        phase: rand(0, TWO_PI),
+        alpha: rand(0.25, 0.78),
+      });
+    }
+
+    windRibbons.length = 0;
+    for (let i = 0; i < 6; i++) {
+      windRibbons.push({
+        y: rand(view.height * 0.14, view.height * 0.86),
+        x: rand(-view.width * 0.4, view.width),
+        len: rand(140, 290) * view.scale,
+        speed: rand(75, 165) * view.scale,
+        amp: rand(8, 22) * view.scale,
+        phase: rand(0, TWO_PI),
+        alpha: rand(0.06, 0.14),
+      });
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Game State
+  // -------------------------------------------------------------------------
+  const FUNNEL_HALF_ARC = 0.62; // ~71 deg golden wind-intake arc
+  const GUARD_HALF_ARC = 0.62;  // ~71 deg bronze shard-guard arc on opposite side
+  const MAX_CUPS = 3;
+
+  const state = {
+    mode: "title", // 'title' | 'playing' | 'gameover'
+    time: 0,
+    score: 0,
+    best: loadBestScore(),
+    cups: MAX_CUPS,
+    combo: 1,
+    comboTimer: 0,
+    caught: 0,
+    resonance: 0, // 0..100
+
+    // Anemometer physics
+    rotorAngle: 0,
+    spinSpeed: 2.2, // rad/s
+    peakKnots: 0,
+    windKnots: 0,
+    cupFlash: 0,
+    hitFlash: 0,
+    shake: 0,
+
+    // Player ring aim
+    ringAngle: -Math.PI / 2,
+    targetAngle: -Math.PI / 2,
+    pointerActive: false,
+
+    // Entities
+    items: [],
+    particles: [],
+    waves: [],
+    floatingTexts: [],
+
+    // Spawning
+    gustTimer: 0.7,
+    shardTimer: 1.9,
+    elapsed: 0,
+  };
+
+  bestValue.textContent = String(state.best);
+
+  const keys = {
+    left: false,
+    right: false,
+  };
+
+  // -------------------------------------------------------------------------
+  // UI Sync Helpers
+  // -------------------------------------------------------------------------
+  function updateCupDots() {
+    const dots = cupDotsEl.querySelectorAll(".cup-dot");
+    dots.forEach((dot, idx) => {
+      dot.classList.toggle("is-active", idx < state.cups);
+      dot.classList.toggle("is-lost", idx >= state.cups);
+    });
+  }
+
+  function updateHUD() {
+    windValue.textContent = `${Math.round(state.windKnots)} kt`;
+    scoreValue.textContent = String(Math.floor(state.score));
+    bestValue.textContent = String(state.best);
+    comboValue.textContent = `x${state.combo}`;
+    burstFill.style.width = `${clamp(state.resonance, 0, 100)}%`;
+    burstWrap.classList.toggle("is-ready", state.resonance >= 100);
+  }
+
+  function startGame() {
+    audio.unlock();
+    state.mode = "playing";
+    state.score = 0;
+    state.cups = MAX_CUPS;
+    state.combo = 1;
+    state.comboTimer = 0;
+    state.caught = 0;
+    state.resonance = 0;
+    state.spinSpeed = 2.6;
+    state.peakKnots = 0;
+    state.windKnots = 0;
+    state.cupFlash = 0;
+    state.hitFlash = 0;
+    state.shake = 0;
+    state.elapsed = 0;
+    state.gustTimer = 0.45;
+    state.shardTimer = 1.65;
+    state.items.length = 0;
+    state.particles.length = 0;
+    state.waves.length = 0;
+    state.floatingTexts.length = 0;
+
+    updateCupDots();
+    updateHUD();
+
+    titleOverlay.classList.remove("is-visible");
+    gameOverOverlay.classList.remove("is-visible");
+    hud.classList.add("is-visible");
+    burstWrap.classList.add("is-visible");
+  }
+
+  function endGame() {
+    state.mode = "gameover";
+    if (Math.floor(state.score) > state.best) {
+      state.best = Math.floor(state.score);
+      saveBestScore(state.best);
+    }
+
+    finalScore.textContent = String(Math.floor(state.score));
+    finalBest.textContent = String(state.best);
+    finalPeak.textContent = `${Math.round(state.peakKnots)} kt`;
+    finalCaught.textContent = String(state.caught);
+
+    hud.classList.remove("is-visible");
+    burstWrap.classList.remove("is-visible");
+    gameOverOverlay.classList.add("is-visible");
+  }
+
+  // -------------------------------------------------------------------------
+  // Spawning & Effects
+  // -------------------------------------------------------------------------
+  function spawnEntity(kind) {
+    const angle = rand(0, TWO_PI);
+    const spawnDist = Math.hypot(view.width, view.height) * 0.56 + 34;
+    const x = view.cx + Math.cos(angle) * spawnDist;
+    const y = view.cy + Math.sin(angle) * spawnDist;
+
+    const difficulty = clamp(state.elapsed / 70, 0, 1);
+    const baseSpeed = kind === "gust"
+      ? lerp(155, 290, difficulty) * rand(0.92, 1.15) * view.scale
+      : lerp(135, 255, difficulty) * rand(0.9, 1.12) * view.scale;
+
+    // Slight tangential swirl for gusts so the cavern feels windy
+    const dirX = (view.cx - x) / spawnDist;
+    const dirY = (view.cy - y) / spawnDist;
+
+    state.items.push({
+      kind, // 'gust' | 'shard'
+      x,
+      y,
+      vx: dirX * baseSpeed,
+      vy: dirY * baseSpeed,
+      r: (kind === "gust" ? 13 : 12) * view.scale,
+      angle: Math.atan2(dirY, dirX),
+      spin: rand(-4.5, 4.5),
+      rot: rand(0, TWO_PI),
+      trail: [],
+    });
+  }
+
+  function spawnParticles(x, y, count, color, speedMin, speedMax, sizeMin, sizeMax, lifeMin, lifeMax) {
+    for (let i = 0; i < count; i++) {
+      const a = rand(0, TWO_PI);
+      const sp = rand(speedMin, speedMax) * view.scale;
+      const life = rand(lifeMin, lifeMax);
+      state.particles.push({
+        x,
+        y,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp,
+        r: rand(sizeMin, sizeMax) * view.scale,
+        color,
+        life,
+        maxLife: life,
+      });
+    }
+  }
+
+  function spawnFloatingText(x, y, text, color) {
+    state.floatingTexts.push({
+      x,
+      y,
+      text,
+      color,
+      life: 0.78,
+      maxLife: 0.78,
+    });
+  }
+
+  function triggerResonanceBurst() {
+    if (state.mode !== "playing" || state.resonance < 100) return;
+
+    state.resonance = 0;
+    state.spinSpeed = Math.max(state.spinSpeed + 10, 18);
+    state.cupFlash = 1.0;
+    state.shake = Math.max(state.shake, 11);
+    audio.playBurst();
+
+    const maxWaveR = Math.max(view.width, view.height) * 0.65;
+    state.waves.push({ r: view.rotorRadius * 0.7, maxR: maxWaveR, alpha: 0.95 });
+
+    let bonus = 0;
+    for (let i = state.items.length - 1; i >= 0; i--) {
+      const it = state.items[i];
+      if (it.kind === "shard") {
+        spawnParticles(it.x, it.y, 12, "#ffd166", 70, 210, 2, 4.2, 0.25, 0.65);
+        bonus += 25;
+        state.items.splice(i, 1);
+      } else {
+        spawnParticles(it.x, it.y, 10, "#fff2be", 50, 150, 2, 4, 0.25, 0.55);
+        bonus += 15;
+        state.items.splice(i, 1);
+      }
+    }
+
+    const totalBonus = 100 + bonus;
+    state.score += totalBonus;
+    spawnFloatingText(view.cx, view.cy - view.rotorRadius * 1.35, `RESONANCE +${totalBonus}`, "#fff3bd");
+    updateHUD();
+  }
+
+  // -------------------------------------------------------------------------
+  // Update Loop
+  // -------------------------------------------------------------------------
+  function update(dt) {
+    state.time += dt;
+
+    // Animate ambient dust motes & wind ribbons regardless of mode
+    const windBoost = 1 + clamp(state.spinSpeed / 16, 0, 2.2);
+    for (const m of motes) {
+      m.x += m.vx * windBoost * dt;
+      m.y += (m.vy + Math.sin(state.time * 1.4 + m.phase) * 14) * dt;
+      if (m.x > view.width + 12) m.x = -12;
+      if (m.y < -12) m.y = view.height + 12;
+      if (m.y > view.height + 12) m.y = -12;
+    }
+
+    for (const wr of windRibbons) {
+      wr.x += wr.speed * windBoost * dt;
+      if (wr.x - wr.len > view.width + 40) {
+        wr.x = -wr.len * 0.4;
+        wr.y = rand(view.height * 0.14, view.height * 0.86);
+      }
+    }
+
+    // Ring rotation controls
+    if (state.mode === "playing") {
+      const turnRate = 4.6;
+      if (keys.left) {
+        state.pointerActive = false;
+        state.targetAngle -= turnRate * dt;
+      }
+      if (keys.right) {
+        state.pointerActive = false;
+        state.targetAngle += turnRate * dt;
+      }
+
+      const diff = angleDiff(state.targetAngle, state.ringAngle);
+      state.ringAngle = normalizeAngle(state.ringAngle + diff * Math.min(1, dt * 16));
+    } else {
+      // Gentle showcase rotation on title / gameover
+      state.ringAngle = normalizeAngle(state.ringAngle + 0.35 * dt);
+    }
+
+    // Rotor physics & wind speed readout
+    const idleSpin = state.mode === "playing" ? 1.8 : 2.1;
+    state.spinSpeed = lerp(state.spinSpeed, idleSpin, dt * 0.42);
+    state.rotorAngle = (state.rotorAngle + state.spinSpeed * dt) % TWO_PI;
+
+    state.windKnots = clamp((state.spinSpeed - 0.8) * 3.8, 0, 120);
+    if (state.mode === "playing" && state.windKnots > state.peakKnots) {
+      state.peakKnots = state.windKnots;
+    }
+
+    audio.updateWind(clamp(state.spinSpeed / 22, 0, 1), state.mode === "playing");
+
+    // Decay screen flashes & shake
+    state.cupFlash = Math.max(0, state.cupFlash - dt * 2.8);
+    state.hitFlash = Math.max(0, state.hitFlash - dt * 2.6);
+    state.shake = Math.max(0, state.shake - dt * 28);
+
+    // Waves
+    for (let i = state.waves.length - 1; i >= 0; i--) {
+      const wv = state.waves[i];
+      wv.r += Math.max(view.width, view.height) * 1.15 * dt;
+      wv.alpha = clamp(1 - wv.r / wv.maxR, 0, 1);
+      if (wv.alpha <= 0.01) state.waves.splice(i, 1);
+    }
+
+    // Particles
+    for (let i = state.particles.length - 1; i >= 0; i--) {
+      const p = state.particles[i];
+      p.life -= dt;
+      if (p.life <= 0) {
+        state.particles.splice(i, 1);
+        continue;
+      }
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vx *= 0.96;
+      p.vy *= 0.96;
+    }
+
+    // Floating texts
+    for (let i = state.floatingTexts.length - 1; i >= 0; i--) {
+      const ft = state.floatingTexts[i];
+      ft.life -= dt;
+      ft.y -= 38 * dt;
+      if (ft.life <= 0) state.floatingTexts.splice(i, 1);
+    }
+
+    if (state.mode !== "playing") return;
+
+    // Combo decay & passive wind-score trickle
+    state.elapsed += dt;
+    state.score += state.windKnots * 0.09 * dt;
+
+    if (state.comboTimer > 0) {
+      state.comboTimer -= dt;
+      if (state.comboTimer <= 0) {
+        state.combo = 1;
+      }
+    }
+
+    // Spawners ramp up smoothly with elapsed time
+    const difficulty = clamp(state.elapsed / 75, 0, 1);
+    state.gustTimer -= dt;
+    if (state.gustTimer <= 0) {
+      spawnEntity("gust");
+      state.gustTimer = lerp(1.12, 0.56, difficulty) * rand(0.82, 1.18);
+    }
+
+    state.shardTimer -= dt;
+    if (state.shardTimer <= 0) {
+      spawnEntity("shard");
+      state.shardTimer = lerp(2.1, 0.92, difficulty) * rand(0.8, 1.2);
+    }
+
+    // Update items & handle ring/rotor collisions
+    const guardAngle = normalizeAngle(state.ringAngle + Math.PI);
+
+    for (let i = state.items.length - 1; i >= 0; i--) {
+      const it = state.items[i];
+      it.trail.push({ x: it.x, y: it.y });
+      if (it.trail.length > 9) it.trail.shift();
+
+      it.x += it.vx * dt;
+      it.y += it.vy * dt;
+      it.rot += it.spin * dt;
+
+      const dx = it.x - view.cx;
+      const dy = it.y - view.cy;
+      const dist = Math.hypot(dx, dy);
+      const itemAngle = Math.atan2(dy, dx);
+
+      // Check collision with the player's orbiting ring
+      const ringBand = 16 * view.scale;
+      if (dist <= view.ringRadius + ringBand && dist >= view.ringRadius - ringBand) {
+        const diffFunnel = Math.abs(angleDiff(itemAngle, state.ringAngle));
+        const diffGuard = Math.abs(angleDiff(itemAngle, guardAngle));
+
+        if (it.kind === "gust" && diffFunnel <= FUNNEL_HALF_ARC) {
+          // Funnel caught an amber gust!
+          state.caught += 1;
+          state.combo = Math.min(state.combo + 1, 12);
+          state.comboTimer = 4.2;
+          const pts = 20 * state.combo;
+          state.score += pts;
+          state.spinSpeed = Math.min(state.spinSpeed + 2.8, 28);
+          state.resonance = Math.min(100, state.resonance + 12);
+          state.cupFlash = 0.85;
+          audio.playCatch(state.combo);
+          spawnParticles(it.x, it.y, 16, "#ffdb78", 65, 220, 2, 4.5, 0.22, 0.55);
+          spawnFloatingText(it.x, it.y, `+${pts}`, "#ffe89e");
+          state.items.splice(i, 1);
+          continue;
+        }
+
+        if (it.kind === "shard" && diffGuard <= GUARD_HALF_ARC) {
+          // Bronze guard deflected an obsidian shard!
+          state.score += 15;
+          state.resonance = Math.min(100, state.resonance + 6);
+          state.shake = Math.max(state.shake, 4.5);
+          audio.playDeflect();
+          spawnParticles(it.x, it.y, 14, "#f4a842", 80, 240, 1.8, 3.8, 0.18, 0.45);
+          spawnFloatingText(it.x, it.y, "BLOCKED", "#f6c166");
+          state.items.splice(i, 1);
+          continue;
+        }
+      }
+
+      // Check arrival at the central anemometer rotor
+      if (dist <= view.rotorRadius + it.r * 0.55) {
+        if (it.kind === "gust") {
+          // Smaller passive spin when a gust hits cups directly
+          state.caught += 1;
+          const pts = 10;
+          state.score += pts;
+          state.spinSpeed = Math.min(state.spinSpeed + 1.4, 28);
+          state.resonance = Math.min(100, state.resonance + 5);
+          state.cupFlash = 0.45;
+          audio.playCatch(1);
+          spawnParticles(it.x, it.y, 10, "#ffd470", 40, 140, 1.8, 3.6, 0.2, 0.45);
+        } else {
+          // Obsidian shard cracked an amber cup!
+          state.cups -= 1;
+          state.combo = 1;
+          state.comboTimer = 0;
+          state.spinSpeed = Math.max(1.4, state.spinSpeed * 0.55);
+          state.hitFlash = 1.0;
+          state.shake = 13;
+          audio.playHit();
+          spawnParticles(it.x, it.y, 24, "#e25d3b", 75, 270, 2.2, 5.2, 0.28, 0.72);
+          spawnFloatingText(view.cx, view.cy - view.rotorRadius * 1.1, "CUP CRACKED", "#ff8e70");
+          updateCupDots();
+          if (state.cups <= 0) {
+            state.items.splice(i, 1);
+            updateHUD();
+            endGame();
+            return;
+          }
+        }
+        state.items.splice(i, 1);
+      }
+    }
+
+    updateHUD();
+  }
+
+  // -------------------------------------------------------------------------
+  // Rendering
+  // -------------------------------------------------------------------------
+  function drawAmbientEffects() {
+    // Subtle breathing glow around background amber crystals
+    for (const c of crystalPositions) {
+      const pulse = 0.06 + Math.sin(state.time * 1.6 + c.phase) * 0.04;
+      const g = ctx.createRadialGradient(c.x, c.y, 2, c.x, c.y, c.r);
+      g.addColorStop(0, `rgba(255, 200, 86, ${pulse})`);
+      g.addColorStop(1, "rgba(255, 160, 40, 0)");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, c.r, 0, TWO_PI);
+      ctx.fill();
+    }
+
+    // Translucent wind stream ribbons drifting across the cavern
+    ctx.save();
+    for (const wr of windRibbons) {
+      const grad = ctx.createLinearGradient(wr.x - wr.len, wr.y, wr.x, wr.y);
+      grad.addColorStop(0, "rgba(255, 214, 128, 0)");
+      grad.addColorStop(0.5, `rgba(255, 208, 118, ${wr.alpha})`);
+      grad.addColorStop(1, "rgba(255, 214, 128, 0)");
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = 2.2 * view.scale;
+      ctx.beginPath();
+      const segs = 12;
+      for (let i = 0; i <= segs; i++) {
+        const t = i / segs;
+        const px = wr.x - wr.len + t * wr.len;
+        const py = wr.y + Math.sin(t * Math.PI * 2 + state.time * 1.5 + wr.phase) * wr.amp;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Glowing floating amber pollen / dust motes
+    for (const m of motes) {
+      const twinkle = 0.72 + Math.sin(state.time * 2.5 + m.phase) * 0.28;
+      ctx.fillStyle = `rgba(255, 224, 138, ${m.alpha * twinkle})`;
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, m.r, 0, TWO_PI);
+      ctx.fill();
+    }
+  }
+
+  function drawAnemometer() {
+    const cx = view.cx;
+    const cy = view.cy;
+    const rR = view.rotorRadius;
+    const ringR = view.ringRadius;
+    const speedRatio = clamp(state.spinSpeed / 22, 0, 1);
+
+    // Pedestal rising from the cavern floor up to the anemometer hub
+    ctx.save();
+    const pedW = rR * 0.34;
+    const pedGrad = ctx.createLinearGradient(cx - pedW, cy, cx + pedW, cy);
+    pedGrad.addColorStop(0, "#1d0c04");
+    pedGrad.addColorStop(0.45, "#6b3812");
+    pedGrad.addColorStop(0.55, "#8f4e1a");
+    pedGrad.addColorStop(1, "#190a03");
+    ctx.fillStyle = pedGrad;
+    ctx.beginPath();
+    ctx.moveTo(cx - pedW * 0.45, cy);
+    ctx.lineTo(cx + pedW * 0.45, cy);
+    ctx.lineTo(cx + pedW * 0.95, view.height + 4);
+    ctx.lineTo(cx - pedW * 0.95, view.height + 4);
+    ctx.closePath();
+    ctx.fill();
+
+    // Faint ornate brass ring collar on the pedestal
+    ctx.fillStyle = "#b57428";
+    ctx.fillRect(cx - pedW * 0.62, cy + rR * 0.9, pedW * 1.24, rR * 0.14);
+    ctx.restore();
+
+    // Warm radiant aura behind the anemometer that intensifies with RPM
+    const auraR = rR * (2.35 + speedRatio * 0.95 + state.cupFlash * 0.45);
+    const aura = ctx.createRadialGradient(cx, cy, rR * 0.15, cx, cy, auraR);
+    aura.addColorStop(0, `rgba(255, 206, 98, ${0.26 + speedRatio * 0.25 + state.cupFlash * 0.28})`);
+    aura.addColorStop(0.5, `rgba(220, 118, 22, ${0.12 + speedRatio * 0.12})`);
+    aura.addColorStop(1, "rgba(220, 118, 22, 0)");
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.arc(cx, cy, auraR, 0, TWO_PI);
+    ctx.fill();
+
+    // Subtle orbit guide ring
+    ctx.save();
+    ctx.strokeStyle = "rgba(247, 193, 90, 0.18)";
+    ctx.lineWidth = 1.5 * view.scale;
+    ctx.setLineDash([6 * view.scale, 8 * view.scale]);
+    ctx.beginPath();
+    ctx.arc(cx, cy, ringR, 0, TWO_PI);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Player Golden Wind-Funnel Arc
+    ctx.lineCap = "round";
+    ctx.strokeStyle = "rgba(255, 212, 92, 0.26)";
+    ctx.lineWidth = 19 * view.scale;
+    ctx.beginPath();
+    ctx.arc(cx, cy, ringR, state.ringAngle - FUNNEL_HALF_ARC, state.ringAngle + FUNNEL_HALF_ARC);
+    ctx.stroke();
+
+    const fGrad = ctx.createRadialGradient(cx, cy, ringR - 10, cx, cy, ringR + 10);
+    fGrad.addColorStop(0, "#d97a16");
+    fGrad.addColorStop(0.5, "#ffe494");
+    fGrad.addColorStop(1, "#fff6d4");
+    ctx.strokeStyle = fGrad;
+    ctx.lineWidth = 9 * view.scale;
+    ctx.beginPath();
+    ctx.arc(cx, cy, ringR, state.ringAngle - FUNNEL_HALF_ARC, state.ringAngle + FUNNEL_HALF_ARC);
+    ctx.stroke();
+
+    // Intake chevron arrow indicator pointing inward
+    const tipR = ringR - 18 * view.scale;
+    const tx = cx + Math.cos(state.ringAngle) * tipR;
+    const ty = cy + Math.sin(state.ringAngle) * tipR;
+    ctx.save();
+    ctx.translate(tx, ty);
+    ctx.rotate(state.ringAngle + Math.PI);
+    ctx.fillStyle = "#fff1bc";
+    ctx.beginPath();
+    ctx.moveTo(9 * view.scale, 0);
+    ctx.lineTo(-5 * view.scale, -6 * view.scale);
+    ctx.lineTo(-2 * view.scale, 0);
+    ctx.lineTo(-5 * view.scale, 6 * view.scale);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // Opposite Armored Bronze Guard Arc
+    const guardAngle = normalizeAngle(state.ringAngle + Math.PI);
+    ctx.strokeStyle = "rgba(26, 12, 5, 0.85)";
+    ctx.lineWidth = 16 * view.scale;
+    ctx.beginPath();
+    ctx.arc(cx, cy, ringR, guardAngle - GUARD_HALF_ARC, guardAngle + GUARD_HALF_ARC);
+    ctx.stroke();
+
+    ctx.strokeStyle = "#b87439";
+    ctx.lineWidth = 7 * view.scale;
+    ctx.beginPath();
+    ctx.arc(cx, cy, ringR, guardAngle - GUARD_HALF_ARC, guardAngle + GUARD_HALF_ARC);
+    ctx.stroke();
+
+    ctx.strokeStyle = "#f2c179";
+    ctx.lineWidth = 1.8 * view.scale;
+    ctx.beginPath();
+    ctx.arc(cx, cy, ringR + 3.5 * view.scale, guardAngle - GUARD_HALF_ARC * 0.92, guardAngle + GUARD_HALF_ARC * 0.92);
+    ctx.stroke();
+    ctx.restore();
+
+    // Motion-blur halo around the spinning cups at high wind speeds
+    if (speedRatio > 0.25) {
+      ctx.save();
+      ctx.strokeStyle = `rgba(255, 208, 98, ${(speedRatio - 0.25) * 0.36})`;
+      ctx.lineWidth = 10 * view.scale * speedRatio;
+      ctx.beginPath();
+      ctx.arc(cx, cy, rR * 0.88, 0, TWO_PI);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Spinning 3-Cup Amber Anemometer Rotor
+    const jitter = speedRatio > 0.7 ? (Math.random() - 0.5) * 1.8 * speedRatio : 0;
+    ctx.save();
+    ctx.translate(cx + jitter, cy + jitter);
+    ctx.rotate(state.rotorAngle);
+
+    for (let i = 0; i < 3; i++) {
+      const a = (i * TWO_PI) / 3;
+      const cupAlive = i < state.cups || state.mode !== "playing";
+
+      ctx.save();
+      ctx.rotate(a);
+
+      // Brass spoke arm
+      ctx.strokeStyle = cupAlive ? "#d79844" : "#5e361c";
+      ctx.lineWidth = 5 * view.scale;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(rR * 0.88, 0);
+      ctx.stroke();
+
+      // Hemispherical anemometer wind cup
+      const cupX = rR * 0.9;
+      const cupR = rR * 0.29;
+      if (cupAlive) {
+        ctx.translate(cupX, 0);
+        const cGrad = ctx.createRadialGradient(-cupR * 0.25, -cupR * 0.25, 2, 0, 0, cupR);
+        cGrad.addColorStop(0, "#fff5cc");
+        cGrad.addColorStop(0.45, "#f0a22e");
+        cGrad.addColorStop(1, "#8d3f09");
+
+        ctx.fillStyle = cGrad;
+        ctx.beginPath();
+        ctx.arc(0, 0, cupR, -Math.PI * 0.5, Math.PI * 0.5, false);
+        ctx.quadraticCurveTo(cupR * 0.35, 0, 0, -cupR);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.strokeStyle = "rgba(255, 232, 168, 0.85)";
+        ctx.lineWidth = 1.6 * view.scale;
+        ctx.stroke();
+
+        // Darkened hollow rim inside the cup facing the wind
+        ctx.fillStyle = "rgba(84, 34, 6, 0.58)";
+        ctx.beginPath();
+        ctx.ellipse(cupR * 0.08, 0, cupR * 0.22, cupR * 0.82, 0, 0, TWO_PI);
+        ctx.fill();
+      } else {
+        // Cracked stub when a cup is lost
+        ctx.translate(rR * 0.84, 0);
+        ctx.fillStyle = "#3f1c0b";
+        ctx.beginPath();
+        ctx.moveTo(-4, -5);
+        ctx.lineTo(6, -2);
+        ctx.lineTo(2, 6);
+        ctx.lineTo(-5, 3);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+    ctx.restore();
+
+    // Central Anemometer Wind-Speed Dial Hub
+    const hubR = rR * 0.38;
+    const hubGrad = ctx.createRadialGradient(cx - hubR * 0.25, cy - hubR * 0.25, 2, cx, cy, hubR);
+    hubGrad.addColorStop(0, "#4d2309");
+    hubGrad.addColorStop(0.85, "#1a0a03");
+    hubGrad.addColorStop(1, "#0e0501");
+
+    ctx.fillStyle = hubGrad;
+    ctx.beginPath();
+    ctx.arc(cx, cy, hubR, 0, TWO_PI);
+    ctx.fill();
+
+    ctx.strokeStyle = state.hitFlash > 0.1
+      ? "#ff7757"
+      : state.cupFlash > 0.1
+      ? "#fff3bd"
+      : "#e09d42";
+    ctx.lineWidth = 3 * view.scale;
+    ctx.stroke();
+
+    // Analog gauge ticks & needle inside hub
+    ctx.save();
+    ctx.translate(cx, cy);
+    const gaugeStart = Math.PI * 0.75;
+    const gaugeSweep = Math.PI * 1.5;
+    for (let t = 0; t <= 6; t++) {
+      const a = gaugeStart + (t / 6) * gaugeSweep;
+      ctx.strokeStyle = t >= 5 ? "#ff9e58" : "rgba(255, 224, 150, 0.5)";
+      ctx.lineWidth = 1.4 * view.scale;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * hubR * 0.62, Math.sin(a) * hubR * 0.62);
+      ctx.lineTo(Math.cos(a) * hubR * 0.8, Math.sin(a) * hubR * 0.8);
+      ctx.stroke();
+    }
+
+    const needleAngle = gaugeStart + clamp(state.windKnots / 90, 0, 1) * gaugeSweep;
+    ctx.strokeStyle = "#fff1bc";
+    ctx.lineWidth = 2.2 * view.scale;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(Math.cos(needleAngle) * hubR * 0.7, Math.sin(needleAngle) * hubR * 0.7);
+    ctx.stroke();
+
+    ctx.fillStyle = "#f2a42f";
+    ctx.beginPath();
+    ctx.arc(0, 0, hubR * 0.16, 0, TWO_PI);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawItems() {
+    for (const it of state.items) {
+      if (it.kind === "gust") {
+        // Golden streaking wind trail
+        if (it.trail.length > 1) {
+          ctx.save();
+          ctx.lineCap = "round";
+          for (let i = 1; i < it.trail.length; i++) {
+            const p0 = it.trail[i - 1];
+            const p1 = it.trail[i];
+            const t = i / it.trail.length;
+            ctx.strokeStyle = `rgba(255, 208, 92, ${t * 0.55})`;
+            ctx.lineWidth = it.r * t * 1.15;
+            ctx.beginPath();
+            ctx.moveTo(p0.x, p0.y);
+            ctx.lineTo(p1.x, p1.y);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+
+        // Amber gust orb glow
+        const g = ctx.createRadialGradient(it.x, it.y, 1, it.x, it.y, it.r * 2.1);
+        g.addColorStop(0, "rgba(255, 246, 198, 0.96)");
+        g.addColorStop(0.4, "rgba(247, 174, 48, 0.78)");
+        g.addColorStop(1, "rgba(247, 140, 20, 0)");
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(it.x, it.y, it.r * 2.1, 0, TWO_PI);
+        ctx.fill();
+
+        // Crisp core spark
+        ctx.fillStyle = "#fff8dc";
+        ctx.beginPath();
+        ctx.arc(it.x, it.y, it.r * 0.58, 0, TWO_PI);
+        ctx.fill();
+      } else {
+        // Jagged dark obsidian shard with glowing ember rim
+        if (it.trail.length > 1) {
+          ctx.save();
+          for (let i = 1; i < it.trail.length; i++) {
+            const t = i / it.trail.length;
+            ctx.strokeStyle = `rgba(226, 83, 54, ${t * 0.35})`;
+            ctx.lineWidth = it.r * t * 0.7;
+            ctx.beginPath();
+            ctx.moveTo(it.trail[i - 1].x, it.trail[i - 1].y);
+            ctx.lineTo(it.trail[i].x, it.trail[i].y);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+
+        ctx.save();
+        ctx.translate(it.x, it.y);
+        ctx.rotate(it.rot);
+        const r = it.r;
+        ctx.fillStyle = "#1d0f0d";
+        ctx.strokeStyle = "#f26444";
+        ctx.lineWidth = 2 * view.scale;
+        ctx.beginPath();
+        ctx.moveTo(0, -r * 1.25);
+        ctx.lineTo(r * 0.95, -r * 0.3);
+        ctx.lineTo(r * 0.65, r * 1.05);
+        ctx.lineTo(-r * 0.55, r * 0.92);
+        ctx.lineTo(-r * 1.0, -r * 0.2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Subtle hot fissure highlight
+        ctx.strokeStyle = "rgba(255, 160, 96, 0.7)";
+        ctx.lineWidth = 1.2 * view.scale;
+        ctx.beginPath();
+        ctx.moveTo(-r * 0.2, -r * 0.55);
+        ctx.lineTo(r * 0.15, 0);
+        ctx.lineTo(-r * 0.1, r * 0.45);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+  }
+
+  function drawEffects() {
+    // Resonance shockwaves
+    for (const wv of state.waves) {
+      ctx.save();
+      ctx.strokeStyle = `rgba(255, 224, 130, ${wv.alpha * 0.9})`;
+      ctx.lineWidth = 12 * view.scale * wv.alpha;
+      ctx.beginPath();
+      ctx.arc(view.cx, view.cy, wv.r, 0, TWO_PI);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Particles
+    for (const p of state.particles) {
+      const a = clamp(p.life / p.maxLife, 0, 1);
+      ctx.globalAlpha = a;
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r * (0.4 + 0.6 * a), 0, TWO_PI);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // Floating score / status popups
+    ctx.save();
+    ctx.font = `700 ${Math.round(14 * view.scale)}px ${getComputedStyle(document.body).fontFamily}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    for (const ft of state.floatingTexts) {
+      const a = clamp(ft.life / ft.maxLife, 0, 1);
+      ctx.globalAlpha = a;
+      ctx.fillStyle = "rgba(20, 8, 2, 0.75)";
+      ctx.fillText(ft.text, ft.x, ft.y + 1.5);
+      ctx.fillStyle = ft.color;
+      ctx.fillText(ft.text, ft.x, ft.y);
+    }
+    ctx.restore();
+
+    // Subtle red edge pulse when a cup is cracked
+    if (state.hitFlash > 0.01) {
+      const fGrad = ctx.createRadialGradient(
+        view.cx,
+        view.cy,
+        Math.min(view.width, view.height) * 0.25,
+        view.cx,
+        view.cy,
+        Math.max(view.width, view.height) * 0.65
+      );
+      fGrad.addColorStop(0, "rgba(226, 83, 54, 0)");
+      fGrad.addColorStop(1, `rgba(226, 83, 54, ${state.hitFlash * 0.36})`);
+      ctx.fillStyle = fGrad;
+      ctx.fillRect(0, 0, view.width, view.height);
+    }
+  }
+
+  function render() {
+    ctx.save();
+
+    if (state.shake > 0.2) {
+      const sx = (Math.random() - 0.5) * state.shake;
+      const sy = (Math.random() - 0.5) * state.shake;
+      ctx.translate(sx, sy);
+    }
+
+    // 1. Draw cached Amber Cavern background
+    ctx.drawImage(bgCanvas, 0, 0, view.width, view.height);
+
+    // 2. Animated crystal glow, wind ribbons & dust motes
+    drawAmbientEffects();
+
+    // 3. Central anemometer, pedestal, orbiting funnel & bronze guard
+    drawAnemometer();
+
+    // 4. Active wind gusts & obsidian shards
+    drawItems();
+
+    // 5. Particles, shockwaves & popups
+    drawEffects();
+
+    ctx.restore();
+  }
+
+  // -------------------------------------------------------------------------
+  // Main Game Loop using requestAnimationFrame
+  // -------------------------------------------------------------------------
+  let lastTime = performance.now();
+  let rafId = 0;
+
+  function loop(now) {
+    const dt = Math.min((now - lastTime) / 1000, 0.05);
+    lastTime = now;
+
+    update(dt);
+    render();
+
+    rafId = requestAnimationFrame(loop);
+  }
+
+  // -------------------------------------------------------------------------
+  // Input Handlers (Pointer, Touch, Keyboard)
+  // -------------------------------------------------------------------------
+  function aimAtClientPoint(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    const x = clientX - rect.left;
+    const y = clientY - rect.top;
+    if (Math.hypot(x - view.cx, y - view.cy) > 10) {
+      state.pointerActive = true;
+      state.targetAngle = Math.atan2(y - view.cy, x - view.cx);
+    }
+  }
+
+  canvas.addEventListener("pointermove", (e) => {
+    if (state.mode === "playing") {
+      aimAtClientPoint(e.clientX, e.clientY);
+    }
+  });
+
+  canvas.addEventListener("pointerdown", (e) => {
+    audio.unlock();
+    if (state.mode !== "playing") return;
+    aimAtClientPoint(e.clientX, e.clientY);
+    if (state.resonance >= 100) {
+      triggerResonanceBurst();
+    }
+  });
+
+  window.addEventListener("keydown", (e) => {
+    const key = e.key.toLowerCase();
+    if (key === "arrowleft" || key === "a") {
+      keys.left = true;
+    } else if (key === "arrowright" || key === "d") {
+      keys.right = true;
+    } else if (key === " " || key === "enter") {
+      if (state.mode === "playing" && key === " ") {
+        e.preventDefault();
+        triggerResonanceBurst();
+      } else if (state.mode !== "playing" && e.target === document.body) {
+        e.preventDefault();
+        startGame();
+      }
+    } else if (key === "m") {
+      audio.toggleMute();
+    }
+  });
+
+  window.addEventListener("keyup", (e) => {
+    const key = e.key.toLowerCase();
+    if (key === "arrowleft" || key === "a") keys.left = false;
+    else if (key === "arrowright" || key === "d") keys.right = false;
+  });
+
+  startBtn.addEventListener("click", startGame);
+  restartBtn.addEventListener("click", startGame);
+  muteBtn.addEventListener("click", () => audio.toggleMute());
+
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) {
+      lastTime = performance.now();
+    }
+  });
+
+  window.addEventListener("resize", resize);
+  if (typeof ResizeObserver !== "undefined") {
+    new ResizeObserver(resize).observe(canvas.parentElement);
+  }
+
+  // Boot
+  resize();
+  updateCupDots();
+  updateHUD();
+  rafId = requestAnimationFrame(loop);
+
+  window.addEventListener("beforeunload", () => cancelAnimationFrame(rafId));
+})();
