@@ -725,6 +725,18 @@
       waterRiseRate: 2.6,
       idleSpin: 3.8,
     },
+    {
+      id: 4,
+      name: "Rotor Challenge",
+      short: "5 · Challenge",
+      isLevel5: true,
+      speedMult: 1.5,
+      gustRateMult: 0.72,
+      shardRateMult: 0.65,
+      scoreMult: 3.0,
+      waterRiseRate: 3.2,
+      idleSpin: 4.1,
+    },
   ];
 
   const state = {
@@ -826,7 +838,7 @@
     // Update Tower Wind Gauges (2 in Level 1, 3 in Levels 2-3, 4 in Level 4)
     const curLvl = getCurrentLevel();
     const isTut = !!curLvl.isTutorial;
-    const totalTowers = isTut ? 2 : curLvl.isLevel4 ? 4 : 3;
+    const totalTowers = isTut ? 2 : curLvl.isLevel4 || curLvl.isLevel5 ? 4 : 3;
     let syncedCount = 0;
     for (let i = 0; i < totalTowers; i++) {
       const cur = clamp(state.towerCurrent[i], 0, 60);
@@ -897,15 +909,16 @@
     const isLvl2 = !!lvl.isLevel2;
     const isLvl3 = !!lvl.isLevel3;
     const isLvl4 = !!lvl.isLevel4;
+    const isLvl5 = !!lvl.isLevel5;
     hud.classList.toggle("is-visible", visible);
     waterHud.classList.toggle("is-visible", visible && !isTut);
     gaugeRack.classList.toggle("is-visible", visible);
     towerEls[2].style.display = isTut ? "none" : "";
-    towerEls[3].style.display = isLvl4 ? "" : "none";
+    towerEls[3].style.display = isLvl4 || isLvl5 ? "" : "none";
     rotorBtns[1].style.display = isTut ? "none" : "";
     rotorBtns[2].style.display = isTut || isLvl2 ? "none" : "";
     rotorSelector.classList.toggle("is-visible", visible);
-    tutorialBanner.classList.toggle("is-visible", visible && (isTut || isLvl2 || isLvl3 || isLvl4));
+    tutorialBanner.classList.toggle("is-visible", visible && (isTut || isLvl2 || isLvl3 || isLvl4 || isLvl5));
     if (isTut) {
       tutorialBanner.innerHTML =
         '<strong>First Breeze:</strong> Drag the <em>Cup Rotor</em> (or press <em>A / D</em>) until both tower gauges match!';
@@ -918,6 +931,9 @@
     } else if (isLvl4) {
       tutorialBanner.innerHTML =
         '<strong>Resin Drops:</strong> Dodge falling resin &amp; equalize all <em>4 tower gauges</em> to win!';
+    } else if (isLvl5) {
+      tutorialBanner.innerHTML =
+        '<strong>Rotor Challenge:</strong> Fast water cycle — balance all <em>3 rotors</em> to sync all <em>4 towers</em>!';
     }
     if (!visible) waterWarning.classList.remove("is-visible");
     burstWrap.classList.toggle("is-visible", visible && !isTut);
@@ -1023,13 +1039,15 @@
     state.caught = 0;
     state.resonance = 0;
     state.waterLevel = lvl.isTutorial ? 0 : lvl.isLevel3 ? 32 : 22;
-    state.waterRiseTimer = 10;
+    state.waterRiseTimer = lvl.isLevel5 ? 7 : 10;
     state.towerTargets = lvl.isTutorial
       ? [24, 24, 24, 24]
       : lvl.isLevel2
       ? [26, 34, 20, 30]
       : lvl.isLevel4
       ? [24, 30, 22, 28]
+      : lvl.isLevel5
+      ? [28, 36, 24, 30]
       : [28, 32, 24, 30];
     state.towerCurrent = [8, 8, 8, 8];
     state.equalizeCooldown = 0;
@@ -1326,8 +1344,8 @@
       if (state.equalizeCooldown > 0) {
         state.equalizeCooldown -= dt;
       } else if (state.mode === "playing" && state.allEqualized) {
-        if ((curLvl.isLevel2 || curLvl.isLevel4) && state.elapsed > 0.8) {
-          state.score += curLvl.isLevel4 ? 400 : 300;
+        if ((curLvl.isLevel2 || curLvl.isLevel4 || curLvl.isLevel5) && state.elapsed > 0.8) {
+          state.score += curLvl.isLevel5 ? 500 : curLvl.isLevel4 ? 400 : 300;
           completeLevel();
           return;
         }
@@ -1406,8 +1424,8 @@
     if (!lvl.isTutorial && state.mode === "playing") {
       state.waterRiseTimer -= dt;
       if (state.waterRiseTimer <= 0) {
-        state.waterRiseTimer = 10;
-        const surge = lvl.isLevel2 ? 10 : 12;
+        state.waterRiseTimer = lvl.isLevel5 ? 7 : 10;
+        const surge = lvl.isLevel5 ? 14 : lvl.isLevel2 ? 10 : 12;
         state.waterLevel = clamp(state.waterLevel + surge, 0, 100);
         spawnFloatingText(view.cx, view.height * 0.72, `WATER RISING +${surge}%`, "#7fd0ff");
       }
