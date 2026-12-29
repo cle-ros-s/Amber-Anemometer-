@@ -1489,6 +1489,23 @@ h2 {
     height: 112px;
   }
 
+  .gauge-rack {
+    right: 6px;
+    padding: 6px 5px;
+    gap: 5px;
+    max-height: 54vh;
+    overflow-y: auto;
+  }
+
+  .tower-svg {
+    width: 44px;
+  }
+
+  .tower-label,
+  .tower-readout {
+    font-size: 7.5px;
+  }
+
   .controls-strip {
     gap: 6px 10px;
     font-size: 11px;
