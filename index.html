@@ -10,16 +10,16 @@
   <main class="game-shell">
     <canvas id="gameCanvas" aria-label="Amber Anemometer 2D game canvas"></canvas>
 
-    <!-- Minimal top HUD shown during play -->
+    <!-- In-Game HUD shown during play / pause -->
     <header class="hud" id="hud" aria-live="polite">
-      <div class="hud-group">
+      <div class="hud-group hud-group--left">
         <div class="hud-pill hud-pill--level">
           <span class="hud-label">Level</span>
           <span class="hud-value hud-value--sm" id="hudLevelValue">1 · Drift</span>
         </div>
-        <div class="hud-pill">
-          <span class="hud-label">Wind</span>
-          <span class="hud-value" id="windValue">0 kt</span>
+        <div class="hud-pill hud-pill--timer">
+          <span class="hud-label">Time</span>
+          <span class="hud-value hud-value--mono" id="timerValue">00:00</span>
         </div>
         <div class="hud-pill">
           <span class="hud-label">Score</span>
@@ -28,6 +28,29 @@
         <div class="hud-pill hud-pill--subtle">
           <span class="hud-label">Best</span>
           <span class="hud-value" id="bestValue">0</span>
+        </div>
+      </div>
+
+      <!-- Center Wind Speed Arc Gauge -->
+      <div class="wind-gauge" aria-label="Wind speed gauge">
+        <svg class="wind-gauge-svg" viewBox="0 0 116 66" width="116" height="66" aria-hidden="true">
+          <defs>
+            <linearGradient id="windArcGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#c96a12" />
+              <stop offset="55%" stop-color="#f7c15a" />
+              <stop offset="100%" stop-color="#ffefaa" />
+            </linearGradient>
+          </defs>
+          <path d="M 12 56 A 46 46 0 0 1 104 56" fill="none" stroke="rgba(255, 224, 150, 0.14)" stroke-width="8" stroke-linecap="round" />
+          <path id="windGaugeArc" d="M 12 56 A 46 46 0 0 1 104 56" fill="none" stroke="url(#windArcGrad)" stroke-width="8" stroke-linecap="round" stroke-dasharray="144.51" stroke-dashoffset="144.51" />
+          <g id="windGaugeNeedle" transform="rotate(-90 58 56)">
+            <line x1="58" y1="56" x2="58" y2="20" stroke="#fff3c4" stroke-width="2.4" stroke-linecap="round" />
+          </g>
+          <circle cx="58" cy="56" r="4.5" fill="#f2a42f" stroke="#240f03" stroke-width="1.5" />
+        </svg>
+        <div class="wind-gauge-readout">
+          <span class="wind-gauge-value" id="windValue">0 kt</span>
+          <span class="wind-gauge-label">Wind</span>
         </div>
       </div>
 
@@ -40,7 +63,22 @@
             <span class="cup-dot is-active"></span>
           </span>
         </div>
-        <button class="icon-btn" id="hudMenuBtn" type="button" aria-label="Return to main menu" title="Main menu">
+        <button class="icon-btn" id="pauseBtn" type="button" aria-label="Pause game" aria-pressed="false" title="Pause (P / Esc)">
+          <svg id="pauseIconBars" viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+            <rect x="6" y="5" width="4" height="14" rx="1"></rect>
+            <rect x="14" y="5" width="4" height="14" rx="1"></rect>
+          </svg>
+          <svg id="pauseIconPlay" viewBox="0 0 24 24" width="18" height="18" fill="currentColor" style="display:none;" aria-hidden="true">
+            <path d="M8 5v14l11-7z"></path>
+          </svg>
+        </button>
+        <button class="icon-btn" id="hudRestartBtn" type="button" aria-label="Restart level" title="Restart">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path>
+            <path d="M3 3v5h5"></path>
+          </svg>
+        </button>
+        <button class="icon-btn" id="hudHomeBtn" type="button" aria-label="Return to main menu" title="Home">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M3 10.5L12 3l9 7.5"></path>
             <path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"></path>
@@ -56,6 +94,20 @@
         </button>
       </div>
     </header>
+
+    <!-- Left Water Level Indicator -->
+    <aside class="water-hud" id="waterHud" aria-label="Cavern water level indicator">
+      <span class="water-hud-label">Water</span>
+      <div class="water-tank">
+        <div class="water-fill" id="waterFill">
+          <span class="water-surface"></span>
+        </div>
+        <span class="water-tick" style="bottom: 75%"></span>
+        <span class="water-tick" style="bottom: 50%"></span>
+        <span class="water-tick" style="bottom: 25%"></span>
+      </div>
+      <span class="water-value" id="waterValue">22%</span>
+    </aside>
 
     <!-- Bottom resonance meter during play -->
     <div class="burst-bar-wrap" id="burstWrap" aria-hidden="true">
@@ -264,6 +316,29 @@
           <button class="primary-btn menu-btn--play" id="howStartBtn" type="button">
             <span>Got It — Play</span>
           </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Pause Overlay -->
+    <section class="overlay" id="pauseOverlay" role="dialog" aria-modal="true" aria-labelledby="pauseTitle">
+      <div class="panel panel--compact">
+        <p class="eyebrow" id="pauseLevelLabel">Level 1 · Gentle Drift</p>
+        <h2 id="pauseTitle">Paused</h2>
+        <div class="stats-grid">
+          <div class="stat-card">
+            <span class="stat-label">Time</span>
+            <span class="stat-value" id="pauseTime">00:00</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Score</span>
+            <span class="stat-value" id="pauseScore">0</span>
+          </div>
+        </div>
+        <div class="over-actions">
+          <button class="primary-btn" id="resumeBtn" type="button">Resume</button>
+          <button class="menu-btn" id="pauseRestartBtn" type="button">Restart Level</button>
+          <button class="menu-btn" id="pauseHomeBtn" type="button">Home</button>
         </div>
       </div>
     </section>

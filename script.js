@@ -9,10 +9,16 @@
 
   const hud = document.getElementById("hud");
   const hudLevelValue = document.getElementById("hudLevelValue");
+  const timerValue = document.getElementById("timerValue");
   const windValue = document.getElementById("windValue");
+  const windGaugeArc = document.getElementById("windGaugeArc");
+  const windGaugeNeedle = document.getElementById("windGaugeNeedle");
   const scoreValue = document.getElementById("scoreValue");
   const bestValue = document.getElementById("bestValue");
   const cupDotsEl = document.getElementById("cupDots");
+  const waterHud = document.getElementById("waterHud");
+  const waterFill = document.getElementById("waterFill");
+  const waterValue = document.getElementById("waterValue");
   const burstWrap = document.getElementById("burstWrap");
   const burstFill = document.getElementById("burstFill");
   const comboValue = document.getElementById("comboValue");
@@ -21,6 +27,10 @@
   const mainMenuPanel = document.getElementById("mainMenuPanel");
   const levelMenuPanel = document.getElementById("levelMenuPanel");
   const howToMenuPanel = document.getElementById("howToMenuPanel");
+  const pauseOverlay = document.getElementById("pauseOverlay");
+  const pauseLevelLabel = document.getElementById("pauseLevelLabel");
+  const pauseTime = document.getElementById("pauseTime");
+  const pauseScore = document.getElementById("pauseScore");
   const gameOverOverlay = document.getElementById("gameOverOverlay");
 
   const startBtn = document.getElementById("startBtn");
@@ -33,7 +43,14 @@
   const selectedLevelText = document.getElementById("selectedLevelText");
   const levelCards = document.querySelectorAll(".level-card");
 
-  const hudMenuBtn = document.getElementById("hudMenuBtn");
+  const pauseBtn = document.getElementById("pauseBtn");
+  const pauseIconBars = document.getElementById("pauseIconBars");
+  const pauseIconPlay = document.getElementById("pauseIconPlay");
+  const resumeBtn = document.getElementById("resumeBtn");
+  const pauseRestartBtn = document.getElementById("pauseRestartBtn");
+  const pauseHomeBtn = document.getElementById("pauseHomeBtn");
+  const hudRestartBtn = document.getElementById("hudRestartBtn");
+  const hudHomeBtn = document.getElementById("hudHomeBtn");
   const restartBtn = document.getElementById("restartBtn");
   const overMenuBtn = document.getElementById("overMenuBtn");
 
@@ -601,6 +618,8 @@
   const GUARD_HALF_ARC = 0.62;  // ~71 deg bronze shard-guard arc on opposite side
   const MAX_CUPS = 3;
 
+  const WIND_ARC_LEN = 144.51; // Semicircle arc length for r = 46
+
   const LEVELS = [
     {
       id: 0,
@@ -610,6 +629,7 @@
       gustRateMult: 1.0,
       shardRateMult: 1.25,
       scoreMult: 1.0,
+      waterRiseRate: 1.55,
       idleSpin: 2.3,
     },
     {
@@ -620,6 +640,7 @@
       gustRateMult: 0.88,
       shardRateMult: 0.86,
       scoreMult: 1.4,
+      waterRiseRate: 2.25,
       idleSpin: 2.9,
     },
     {
@@ -630,12 +651,13 @@
       gustRateMult: 0.78,
       shardRateMult: 0.66,
       scoreMult: 2.0,
+      waterRiseRate: 3.1,
       idleSpin: 3.6,
     },
   ];
 
   const state = {
-    mode: "title", // 'title' | 'playing' | 'gameover'
+    mode: "title", // 'title' | 'playing' | 'paused' | 'gameover'
     menuPanel: "main", // 'main' | 'levels' | 'howto'
     levelIndex: 0,
     time: 0,
@@ -646,6 +668,7 @@
     comboTimer: 0,
     caught: 0,
     resonance: 0, // 0..100
+    waterLevel: 22, // 0..100 cavern water level
 
     // Anemometer physics
     rotorAngle: 0,
@@ -691,13 +714,64 @@
     });
   }
 
+  function formatTime(totalSeconds) {
+    const secs = Math.max(0, Math.floor(totalSeconds));
+    const m = Math.floor(secs / 60);
+    const s = secs % 60;
+    return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  }
+
+  function syncPauseButton() {
+    const isPaused = state.mode === "paused";
+    pauseIconBars.style.display = isPaused ? "none" : "";
+    pauseIconPlay.style.display = isPaused ? "" : "none";
+    pauseBtn.setAttribute("aria-pressed", String(isPaused));
+    pauseBtn.setAttribute("aria-label", isPaused ? "Resume game" : "Pause game");
+  }
+
   function updateHUD() {
-    windValue.textContent = `${Math.round(state.windKnots)} kt`;
+    const knots = Math.round(state.windKnots);
+    const windRatio = clamp(state.windKnots / 90, 0, 1);
+    windValue.textContent = `${knots} kt`;
+    windGaugeArc.style.strokeDashoffset = String(WIND_ARC_LEN * (1 - windRatio));
+    windGaugeNeedle.setAttribute("transform", `rotate(${-90 + windRatio * 180} 58 56)`);
+
+    timerValue.textContent = formatTime(state.elapsed);
     scoreValue.textContent = String(Math.floor(state.score));
     bestValue.textContent = String(state.best);
     comboValue.textContent = `x${state.combo}`;
     burstFill.style.width = `${clamp(state.resonance, 0, 100)}%`;
     burstWrap.classList.toggle("is-ready", state.resonance >= 100);
+
+    const wPct = clamp(state.waterLevel, 0, 100);
+    waterFill.style.height = `${wPct}%`;
+    waterValue.textContent = `${Math.round(wPct)}%`;
+    waterHud.classList.toggle("is-danger", wPct >= 75);
+  }
+
+  function setHudVisible(visible) {
+    hud.classList.toggle("is-visible", visible);
+    waterHud.classList.toggle("is-visible", visible);
+    burstWrap.classList.toggle("is-visible", visible);
+  }
+
+  function togglePause() {
+    if (state.mode === "playing") {
+      const lvl = getCurrentLevel();
+      state.mode = "paused";
+      keys.left = false;
+      keys.right = false;
+      pauseLevelLabel.textContent = `Level ${state.levelIndex + 1} · ${lvl.name}`;
+      pauseTime.textContent = formatTime(state.elapsed);
+      pauseScore.textContent = String(Math.floor(state.score));
+      syncPauseButton();
+      pauseOverlay.classList.add("is-visible");
+    } else if (state.mode === "paused") {
+      state.mode = "playing";
+      lastTime = performance.now();
+      syncPauseButton();
+      pauseOverlay.classList.remove("is-visible");
+    }
   }
 
   function getCurrentLevel() {
@@ -732,14 +806,16 @@
     state.floatingTexts.length = 0;
     state.combo = 1;
     state.comboTimer = 0;
+    state.waterLevel = 22;
     state.hitFlash = 0;
     state.cupFlash = 0;
     state.shake = 0;
     keys.left = false;
     keys.right = false;
 
-    hud.classList.remove("is-visible");
-    burstWrap.classList.remove("is-visible");
+    syncPauseButton();
+    setHudVisible(false);
+    pauseOverlay.classList.remove("is-visible");
     gameOverOverlay.classList.remove("is-visible");
     showMenuPanel("main");
     titleOverlay.classList.add("is-visible");
@@ -755,6 +831,7 @@
     state.comboTimer = 0;
     state.caught = 0;
     state.resonance = 0;
+    state.waterLevel = 22;
     state.spinSpeed = lvl.idleSpin;
     state.peakKnots = 0;
     state.windKnots = 0;
@@ -768,15 +845,18 @@
     state.particles.length = 0;
     state.waves.length = 0;
     state.floatingTexts.length = 0;
+    keys.left = false;
+    keys.right = false;
 
     hudLevelValue.textContent = lvl.short;
+    syncPauseButton();
     updateCupDots();
     updateHUD();
 
     titleOverlay.classList.remove("is-visible");
+    pauseOverlay.classList.remove("is-visible");
     gameOverOverlay.classList.remove("is-visible");
-    hud.classList.add("is-visible");
-    burstWrap.classList.add("is-visible");
+    setHudVisible(true);
   }
 
   function endGame() {
@@ -791,8 +871,9 @@
     finalPeak.textContent = `${Math.round(state.peakKnots)} kt`;
     finalCaught.textContent = String(state.caught);
 
-    hud.classList.remove("is-visible");
-    burstWrap.classList.remove("is-visible");
+    syncPauseButton();
+    setHudVisible(false);
+    pauseOverlay.classList.remove("is-visible");
     gameOverOverlay.classList.add("is-visible");
   }
 
@@ -862,6 +943,7 @@
     if (state.mode !== "playing" || state.resonance < 100) return;
 
     state.resonance = 0;
+    state.waterLevel = Math.max(8, state.waterLevel - 24);
     state.spinSpeed = Math.max(state.spinSpeed + 10, 18);
     state.cupFlash = 1.0;
     state.shake = Math.max(state.shake, 11);
@@ -894,6 +976,11 @@
   // Update Loop
   // -------------------------------------------------------------------------
   function update(dt) {
+    if (state.mode === "paused") {
+      audio.updateWind(0.08, false);
+      return;
+    }
+
     state.time += dt;
 
     // Animate ambient dust motes & wind ribbons regardless of mode
@@ -993,8 +1080,27 @@
       }
     }
 
-    // Spawners ramp up smoothly with elapsed time & selected level
+    // Spawners & cavern water level ramp up smoothly with elapsed time & selected level
     const lvl = getCurrentLevel();
+    const windCalmFactor = 1.25 - clamp(state.windKnots / 70, 0, 0.75);
+    state.waterLevel = clamp(state.waterLevel + lvl.waterRiseRate * windCalmFactor * dt, 0, 100);
+    if (state.waterLevel >= 100) {
+      state.waterLevel = 62;
+      state.cups -= 1;
+      state.combo = 1;
+      state.comboTimer = 0;
+      state.hitFlash = 0.9;
+      state.shake = 10;
+      audio.playHit();
+      spawnFloatingText(view.cx, view.cy - view.rotorRadius * 1.15, "FLOOD SURGE", "#72d6ce");
+      updateCupDots();
+      if (state.cups <= 0) {
+        updateHUD();
+        endGame();
+        return;
+      }
+    }
+
     const difficulty = clamp(state.elapsed / 75, 0, 1);
     state.gustTimer -= dt;
     if (state.gustTimer <= 0) {
@@ -1040,6 +1146,7 @@
           state.score += pts;
           state.spinSpeed = Math.min(state.spinSpeed + 2.8, 28);
           state.resonance = Math.min(100, state.resonance + 12);
+          state.waterLevel = Math.max(6, state.waterLevel - 6);
           state.cupFlash = 0.85;
           audio.playCatch(state.combo);
           spawnParticles(it.x, it.y, 16, "#ffdb78", 65, 220, 2, 4.5, 0.22, 0.55);
@@ -1052,6 +1159,7 @@
           // Bronze guard deflected an obsidian shard!
           state.score += 15;
           state.resonance = Math.min(100, state.resonance + 6);
+          state.waterLevel = Math.max(6, state.waterLevel - 2);
           state.shake = Math.max(state.shake, 4.5);
           audio.playDeflect();
           spawnParticles(it.x, it.y, 14, "#f4a842", 80, 240, 1.8, 3.8, 0.18, 0.45);
@@ -1070,6 +1178,7 @@
           state.score += pts;
           state.spinSpeed = Math.min(state.spinSpeed + 1.4, 28);
           state.resonance = Math.min(100, state.resonance + 5);
+          state.waterLevel = Math.max(6, state.waterLevel - 3);
           state.cupFlash = 0.45;
           audio.playCatch(1);
           spawnParticles(it.x, it.y, 10, "#ffd470", 40, 140, 1.8, 3.6, 0.2, 0.45);
@@ -1078,6 +1187,7 @@
           state.cups -= 1;
           state.combo = 1;
           state.comboTimer = 0;
+          state.waterLevel = clamp(state.waterLevel + 10, 0, 100);
           state.spinSpeed = Math.max(1.4, state.spinSpeed * 0.55);
           state.hitFlash = 1.0;
           state.shake = 13;
@@ -1516,6 +1626,58 @@
     }
   }
 
+  function drawCavernWater() {
+    if (state.mode === "title") return;
+    const w = view.width;
+    const h = view.height;
+    const maxWaterH = h * 0.16;
+    const waterH = 14 + (clamp(state.waterLevel, 0, 100) / 100) * maxWaterH;
+    const baseY = h - waterH;
+    const danger = state.waterLevel >= 75;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(0, h);
+    const segs = 28;
+    for (let i = 0; i <= segs; i++) {
+      const t = i / segs;
+      const px = t * w;
+      const wave =
+        Math.sin(t * 9 + state.time * 2.2) * 3.5 +
+        Math.cos(t * 15 - state.time * 1.4) * 2;
+      ctx.lineTo(px, baseY + wave);
+    }
+    ctx.lineTo(w, h);
+    ctx.closePath();
+
+    const wg = ctx.createLinearGradient(0, baseY - 6, 0, h);
+    if (danger) {
+      wg.addColorStop(0, "rgba(232, 108, 62, 0.42)");
+      wg.addColorStop(1, "rgba(72, 22, 10, 0.62)");
+    } else {
+      wg.addColorStop(0, "rgba(92, 198, 190, 0.34)");
+      wg.addColorStop(1, "rgba(16, 48, 52, 0.58)");
+    }
+    ctx.fillStyle = wg;
+    ctx.fill();
+
+    // Soft glowing water crest line
+    ctx.strokeStyle = danger ? "rgba(255, 196, 130, 0.55)" : "rgba(182, 245, 238, 0.45)";
+    ctx.lineWidth = 1.6 * view.scale;
+    ctx.beginPath();
+    for (let i = 0; i <= segs; i++) {
+      const t = i / segs;
+      const px = t * w;
+      const wave =
+        Math.sin(t * 9 + state.time * 2.2) * 3.5 +
+        Math.cos(t * 15 - state.time * 1.4) * 2;
+      if (i === 0) ctx.moveTo(px, baseY + wave);
+      else ctx.lineTo(px, baseY + wave);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
   function render() {
     ctx.save();
 
@@ -1531,13 +1693,16 @@
     // 2. Animated crystal glow, wind ribbons & dust motes
     drawAmbientEffects();
 
-    // 3. Central anemometer, pedestal, orbiting funnel & bronze guard
+    // 3. Subtle rising subterranean water line
+    drawCavernWater();
+
+    // 4. Central anemometer, pedestal, orbiting funnel & bronze guard
     drawAnemometer();
 
-    // 4. Active wind gusts & obsidian shards
+    // 5. Active wind gusts & obsidian shards
     drawItems();
 
-    // 5. Particles, shockwaves & popups
+    // 6. Particles, shockwaves & popups
     drawEffects();
 
     ctx.restore();
@@ -1603,8 +1768,16 @@
       }
     } else if (key === "m") {
       audio.toggleMute();
-    } else if (key === "escape" && state.mode === "title" && state.menuPanel !== "main") {
-      showMenuPanel("main");
+    } else if (key === "p") {
+      if (state.mode === "playing" || state.mode === "paused") {
+        togglePause();
+      }
+    } else if (key === "escape") {
+      if (state.mode === "playing" || state.mode === "paused") {
+        togglePause();
+      } else if (state.mode === "title" && state.menuPanel !== "main") {
+        showMenuPanel("main");
+      }
     }
   });
 
@@ -1618,7 +1791,12 @@
   launchLevelBtn.addEventListener("click", startGame);
   howStartBtn.addEventListener("click", startGame);
   restartBtn.addEventListener("click", startGame);
-  hudMenuBtn.addEventListener("click", returnToMenu);
+  hudRestartBtn.addEventListener("click", startGame);
+  pauseRestartBtn.addEventListener("click", startGame);
+  pauseBtn.addEventListener("click", togglePause);
+  resumeBtn.addEventListener("click", togglePause);
+  hudHomeBtn.addEventListener("click", returnToMenu);
+  pauseHomeBtn.addEventListener("click", returnToMenu);
   overMenuBtn.addEventListener("click", returnToMenu);
 
   levelSelectBtn.addEventListener("click", () => {
