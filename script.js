@@ -686,14 +686,15 @@
     },
     {
       id: 1,
-      name: "Amber Gale",
-      short: "2 · Gale",
+      name: "Wind Connection",
+      short: "2 · Connect",
+      isLevel2: true,
       speedMult: 1.15,
       gustRateMult: 0.88,
-      shardRateMult: 0.86,
+      shardRateMult: 0.95,
       scoreMult: 1.4,
-      waterRiseRate: 2.25,
-      idleSpin: 2.9,
+      waterRiseRate: 2.0,
+      idleSpin: 2.7,
     },
     {
       id: 2,
@@ -847,15 +848,24 @@
   }
 
   function setHudVisible(visible) {
-    const isTut = !!getCurrentLevel().isTutorial;
+    const lvl = getCurrentLevel();
+    const isTut = !!lvl.isTutorial;
+    const isLvl2 = !!lvl.isLevel2;
     hud.classList.toggle("is-visible", visible);
     waterHud.classList.toggle("is-visible", visible && !isTut);
     gaugeRack.classList.toggle("is-visible", visible);
     towerEls[2].style.display = isTut ? "none" : "";
     rotorBtns[1].style.display = isTut ? "none" : "";
-    rotorBtns[2].style.display = isTut ? "none" : "";
+    rotorBtns[2].style.display = isTut || isLvl2 ? "none" : "";
     rotorSelector.classList.toggle("is-visible", visible);
-    tutorialBanner.classList.toggle("is-visible", visible && isTut);
+    tutorialBanner.classList.toggle("is-visible", visible && (isTut || isLvl2));
+    if (isTut) {
+      tutorialBanner.innerHTML =
+        '<strong>First Breeze:</strong> Drag the <em>Cup Rotor</em> (or press <em>A / D</em>) until both tower gauges match!';
+    } else if (isLvl2) {
+      tutorialBanner.innerHTML =
+        '<strong>Wind Connection:</strong> Adjust <em>Cups (1)</em> &amp; <em>Vane (2)</em> to equalize all 3 tower gauges!';
+    }
     burstWrap.classList.toggle("is-visible", visible && !isTut);
   }
 
@@ -956,7 +966,11 @@
     state.caught = 0;
     state.resonance = 0;
     state.waterLevel = lvl.isTutorial ? 0 : 22;
-    state.towerTargets = lvl.isTutorial ? [24, 24, 24] : [28, 32, 24];
+    state.towerTargets = lvl.isTutorial
+      ? [24, 24, 24]
+      : lvl.isLevel2
+      ? [26, 34, 20]
+      : [28, 32, 24];
     state.towerCurrent = [8, 8, 8];
     state.equalizeCooldown = 0;
     state.allEqualized = false;
@@ -1247,6 +1261,11 @@
       if (state.equalizeCooldown > 0) {
         state.equalizeCooldown -= dt;
       } else if (state.mode === "playing" && state.allEqualized) {
+        if (curLvl.isLevel2 && state.elapsed > 0.8) {
+          state.score += 300;
+          completeLevel();
+          return;
+        }
         state.equalizeCooldown = 4.5;
         state.score += 250;
         state.waterLevel = Math.max(6, state.waterLevel - 20);
