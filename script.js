@@ -19,6 +19,8 @@
   const waterHud = document.getElementById("waterHud");
   const waterFill = document.getElementById("waterFill");
   const waterValue = document.getElementById("waterValue");
+  const rotorSelector = document.getElementById("rotorSelector");
+  const rotorBtns = document.querySelectorAll(".rotor-btn");
   const burstWrap = document.getElementById("burstWrap");
   const burstFill = document.getElementById("burstFill");
   const comboValue = document.getElementById("comboValue");
@@ -217,6 +219,23 @@
       osc.stop(now + 0.13);
     }
 
+    playTick() {
+      if (this.muted || !this.ctx || this.ctx.state !== "running") return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(520, now);
+      osc.frequency.exponentialRampToValueAtTime(340, now + 0.045);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.045, now + 0.006);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.06);
+    }
+
     playHit() {
       if (this.muted || !this.ctx || this.ctx.state !== "running") return;
       const now = this.ctx.currentTime;
@@ -293,6 +312,7 @@
     scale: 1,
     ringRadius: 110,
     rotorRadius: 56,
+    outerRadius: 158,
   };
 
   let crystalPositions = [];
@@ -315,8 +335,9 @@
     view.scale = clamp(minDim / 720, 0.52, 1.35);
     view.cx = view.width * 0.5;
     view.cy = view.height * 0.5;
-    view.rotorRadius = clamp(minDim * 0.115, 42, 82);
-    view.ringRadius = view.rotorRadius * 1.98;
+    view.rotorRadius = clamp(minDim * 0.11, 38, 76);
+    view.ringRadius = view.rotorRadius * 1.92;
+    view.outerRadius = view.rotorRadius * 2.75;
 
     renderAmberCavernBackground();
     seedAmbientMotes();
@@ -679,9 +700,15 @@
     hitFlash: 0,
     shake: 0,
 
-    // Player ring aim
+    // Player ring aim & selectable rotor mechanisms
+    // 0: Cup Rotor, 1: Vane Ring (Funnel/Guard), 2: Outer Louver Ring
+    selectedRotor: 1,
+    rotorSelectPulse: 0,
     ringAngle: -Math.PI / 2,
     targetAngle: -Math.PI / 2,
+    ringVel: 0,
+    outerAngle: 0,
+    outerVel: 0,
     pointerActive: false,
 
     // Entities
@@ -749,9 +776,24 @@
     waterHud.classList.toggle("is-danger", wPct >= 75);
   }
 
+  function selectRotor(index, playSound = true) {
+    const idx = clamp(index, 0, 2);
+    if (state.selectedRotor !== idx || playSound) {
+      state.selectedRotor = idx;
+      state.rotorSelectPulse = 1.0;
+      if (playSound) audio.playTick();
+    }
+    rotorBtns.forEach((btn, i) => {
+      const active = i === idx;
+      btn.classList.toggle("is-selected", active);
+      btn.setAttribute("aria-selected", String(active));
+    });
+  }
+
   function setHudVisible(visible) {
     hud.classList.toggle("is-visible", visible);
     waterHud.classList.toggle("is-visible", visible);
+    rotorSelector.classList.toggle("is-visible", visible);
     burstWrap.classList.toggle("is-visible", visible);
   }
 
@@ -1001,31 +1043,48 @@
       }
     }
 
-    // Ring rotation controls
+    // Rotor mechanism rotation controls (supports selected rotor + inertia)
+    state.rotorSelectPulse = Math.max(0, state.rotorSelectPulse - dt * 2.4);
+
     if (state.mode === "playing") {
       const turnRate = 4.6;
-      if (keys.left) {
+      const keyDir = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+      if (keyDir !== 0) {
         state.pointerActive = false;
-        state.targetAngle -= turnRate * dt;
-      }
-      if (keys.right) {
-        state.pointerActive = false;
-        state.targetAngle += turnRate * dt;
+        if (state.selectedRotor === 0) {
+          state.spinSpeed = clamp(state.spinSpeed + keyDir * 12 * dt, -26, 28);
+        } else if (state.selectedRotor === 1) {
+          state.targetAngle = normalizeAngle(state.targetAngle + keyDir * turnRate * dt);
+        } else {
+          state.outerVel = clamp(state.outerVel + keyDir * 9 * dt, -7.5, 7.5);
+        }
       }
 
-      const diff = angleDiff(state.targetAngle, state.ringAngle);
-      state.ringAngle = normalizeAngle(state.ringAngle + diff * Math.min(1, dt * 16));
+      if (!drag.active) {
+        const diff = angleDiff(state.targetAngle, state.ringAngle);
+        state.ringAngle = normalizeAngle(state.ringAngle + diff * Math.min(1, dt * 16));
+      }
+
+      // Smooth angular velocity inertia on ring & outer louver ring
+      state.ringAngle = normalizeAngle(state.ringAngle + state.ringVel * dt);
+      state.ringVel *= Math.pow(0.08, dt);
+
+      state.outerAngle = normalizeAngle(state.outerAngle + state.outerVel * dt);
+      state.outerVel *= Math.pow(0.14, dt);
     } else {
       // Gentle showcase rotation on title / gameover
       state.ringAngle = normalizeAngle(state.ringAngle + 0.35 * dt);
+      state.outerAngle = normalizeAngle(state.outerAngle - 0.14 * dt);
     }
 
     // Rotor physics & wind speed readout
     const idleSpin = state.mode === "playing" ? 1.8 : 2.1;
-    state.spinSpeed = lerp(state.spinSpeed, idleSpin, dt * 0.42);
+    if (!drag.active || state.selectedRotor !== 0) {
+      state.spinSpeed = lerp(state.spinSpeed, idleSpin, dt * 0.42);
+    }
     state.rotorAngle = (state.rotorAngle + state.spinSpeed * dt) % TWO_PI;
 
-    state.windKnots = clamp((state.spinSpeed - 0.8) * 3.8, 0, 120);
+    state.windKnots = clamp((Math.abs(state.spinSpeed) - 0.8) * 3.8, 0, 120);
     if (state.mode === "playing" && state.windKnots > state.peakKnots) {
       state.peakKnots = state.windKnots;
     }
@@ -1297,15 +1356,60 @@
     ctx.arc(cx, cy, auraR, 0, TWO_PI);
     ctx.fill();
 
-    // Subtle orbit guide ring
+    // Outer Brass Louver Ring (Selectable Mechanism 2)
+    const outerR = view.outerRadius;
+    const isOuterSelected = state.mode === "playing" && state.selectedRotor === 2;
     ctx.save();
-    ctx.strokeStyle = "rgba(247, 193, 90, 0.18)";
-    ctx.lineWidth = 1.5 * view.scale;
+    ctx.strokeStyle = isOuterSelected
+      ? `rgba(255, 224, 126, ${0.42 + Math.sin(state.time * 5) * 0.14})`
+      : "rgba(247, 193, 90, 0.12)";
+    ctx.lineWidth = (isOuterSelected ? 3.5 : 1.5) * view.scale;
+    ctx.setLineDash([10 * view.scale, 10 * view.scale]);
+    ctx.beginPath();
+    ctx.arc(cx, cy, outerR, state.outerAngle, state.outerAngle + TWO_PI);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    if (isOuterSelected && state.rotorSelectPulse > 0.02) {
+      ctx.strokeStyle = `rgba(255, 238, 178, ${state.rotorSelectPulse * 0.6})`;
+      ctx.lineWidth = 6 * view.scale * state.rotorSelectPulse;
+      ctx.beginPath();
+      ctx.arc(cx, cy, outerR + (1 - state.rotorSelectPulse) * 14, 0, TWO_PI);
+      ctx.stroke();
+    }
+
+    // 4 carved amber louver baffle fins orbiting outer ring
+    for (let i = 0; i < 4; i++) {
+      const a = state.outerAngle + (i * Math.PI) / 2;
+      ctx.strokeStyle = isOuterSelected ? "#ffd97d" : "rgba(217, 148, 56, 0.5)";
+      ctx.lineWidth = (isOuterSelected ? 7 : 5) * view.scale;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.arc(cx, cy, outerR, a - 0.22, a + 0.22);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Subtle orbit guide ring (Selectable Mechanism 1: Vane Ring)
+    const isVaneSelected = state.mode === "playing" && state.selectedRotor === 1;
+    ctx.save();
+    ctx.strokeStyle = isVaneSelected
+      ? `rgba(255, 224, 128, ${0.46 + Math.sin(state.time * 5) * 0.15})`
+      : "rgba(247, 193, 90, 0.18)";
+    ctx.lineWidth = (isVaneSelected ? 3 : 1.5) * view.scale;
     ctx.setLineDash([6 * view.scale, 8 * view.scale]);
     ctx.beginPath();
     ctx.arc(cx, cy, ringR, 0, TWO_PI);
     ctx.stroke();
     ctx.setLineDash([]);
+
+    if (isVaneSelected && state.rotorSelectPulse > 0.02) {
+      ctx.strokeStyle = `rgba(255, 238, 178, ${state.rotorSelectPulse * 0.65})`;
+      ctx.lineWidth = 6 * view.scale * state.rotorSelectPulse;
+      ctx.beginPath();
+      ctx.arc(cx, cy, ringR + (1 - state.rotorSelectPulse) * 14, 0, TWO_PI);
+      ctx.stroke();
+    }
 
     // Player Golden Wind-Funnel Arc
     ctx.lineCap = "round";
@@ -1362,6 +1466,28 @@
     ctx.arc(cx, cy, ringR + 3.5 * view.scale, guardAngle - GUARD_HALF_ARC * 0.92, guardAngle + GUARD_HALF_ARC * 0.92);
     ctx.stroke();
     ctx.restore();
+
+    // Selected highlight ring around Central Cup Rotor (Mechanism 0)
+    const isCupSelected = state.mode === "playing" && state.selectedRotor === 0;
+    if (isCupSelected) {
+      ctx.save();
+      ctx.strokeStyle = `rgba(255, 228, 136, ${0.52 + Math.sin(state.time * 5.2) * 0.18})`;
+      ctx.lineWidth = 3.2 * view.scale;
+      ctx.setLineDash([5 * view.scale, 5 * view.scale]);
+      ctx.beginPath();
+      ctx.arc(cx, cy, rR * 1.18, state.rotorAngle, state.rotorAngle + TWO_PI);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      if (state.rotorSelectPulse > 0.02) {
+        ctx.strokeStyle = `rgba(255, 240, 184, ${state.rotorSelectPulse * 0.7})`;
+        ctx.lineWidth = 6 * view.scale * state.rotorSelectPulse;
+        ctx.beginPath();
+        ctx.arc(cx, cy, rR * 1.18 + (1 - state.rotorSelectPulse) * 12, 0, TWO_PI);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
 
     // Motion-blur halo around the spinning cups at high wind speeds
     if (speedRatio > 0.25) {
@@ -1725,32 +1851,127 @@
   }
 
   // -------------------------------------------------------------------------
-  // Input Handlers (Pointer, Touch, Keyboard)
+  // Input Handlers (Click/Drag Rotor Selection, Touch, Keyboard)
   // -------------------------------------------------------------------------
-  function aimAtClientPoint(clientX, clientY) {
+  const drag = {
+    active: false,
+    pointerId: null,
+    lastAngle: 0,
+    lastTime: 0,
+    totalMove: 0,
+  };
+
+  function getPointerAngleAndDist(clientX, clientY) {
     const rect = canvas.getBoundingClientRect();
     const x = clientX - rect.left;
     const y = clientY - rect.top;
-    if (Math.hypot(x - view.cx, y - view.cy) > 10) {
-      state.pointerActive = true;
-      state.targetAngle = Math.atan2(y - view.cy, x - view.cx);
-    }
+    const dx = x - view.cx;
+    const dy = y - view.cy;
+    return { x, y, dist: Math.hypot(dx, dy), angle: Math.atan2(dy, dx) };
   }
 
-  canvas.addEventListener("pointermove", (e) => {
-    if (state.mode === "playing") {
-      aimAtClientPoint(e.clientX, e.clientY);
-    }
-  });
+  function pickRotorAtDistance(dist) {
+    if (dist <= view.rotorRadius * 1.24) return 0; // Cup Rotor
+    if (dist <= view.ringRadius * 1.22) return 1;  // Vane Ring
+    if (dist <= view.outerRadius * 1.24) return 2; // Outer Louver Ring
+    return state.selectedRotor;
+  }
 
   canvas.addEventListener("pointerdown", (e) => {
     audio.unlock();
     if (state.mode !== "playing") return;
-    aimAtClientPoint(e.clientX, e.clientY);
-    if (state.resonance >= 100) {
+
+    const pt = getPointerAngleAndDist(e.clientX, e.clientY);
+    const picked = pickRotorAtDistance(pt.dist);
+    selectRotor(picked, true);
+
+    drag.active = true;
+    drag.pointerId = e.pointerId;
+    drag.lastAngle = pt.angle;
+    drag.lastTime = performance.now();
+    drag.totalMove = 0;
+    canvas.classList.add("is-dragging");
+    try {
+      canvas.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore if pointer capture is unavailable
+    }
+
+    if (state.resonance >= 100 && pt.dist <= view.rotorRadius * 1.24) {
       triggerResonanceBurst();
     }
   });
+
+  canvas.addEventListener("pointermove", (e) => {
+    if (state.mode !== "playing") return;
+    if (!drag.active || drag.pointerId !== e.pointerId) return;
+
+    const pt = getPointerAngleAndDist(e.clientX, e.clientY);
+    if (pt.dist < 10) return;
+
+    const now = performance.now();
+    const dt = Math.max(0.008, (now - drag.lastTime) / 1000);
+    const delta = angleDiff(pt.angle, drag.lastAngle);
+    drag.lastAngle = pt.angle;
+    drag.lastTime = now;
+    drag.totalMove += Math.abs(delta);
+
+    const angVel = clamp(delta / dt, -24, 24);
+
+    if (state.selectedRotor === 0) {
+      state.rotorAngle = normalizeAngle(state.rotorAngle + delta);
+      state.spinSpeed = clamp(lerp(state.spinSpeed, angVel, 0.55), -26, 28);
+    } else if (state.selectedRotor === 1) {
+      state.ringAngle = normalizeAngle(state.ringAngle + delta);
+      state.targetAngle = state.ringAngle;
+      state.ringVel = angVel * 0.35;
+    } else {
+      state.outerAngle = normalizeAngle(state.outerAngle + delta);
+      state.outerVel = angVel * 0.45;
+    }
+
+    // Subtle spark feedback while actively rotating a rotor
+    if (Math.abs(delta) > 0.045) {
+      const r = state.selectedRotor === 0
+        ? view.rotorRadius
+        : state.selectedRotor === 1
+        ? view.ringRadius
+        : view.outerRadius;
+      spawnParticles(
+        view.cx + Math.cos(pt.angle) * r,
+        view.cy + Math.sin(pt.angle) * r,
+        1,
+        "#ffe28a",
+        25,
+        85,
+        1.4,
+        2.6,
+        0.14,
+        0.3
+      );
+    }
+  });
+
+  function endDrag(e) {
+    if (!drag.active || (e && drag.pointerId !== e.pointerId)) return;
+    // Light click/tap without dragging gives a crisp animated rotation nudge
+    if (drag.totalMove < 0.06 && state.mode === "playing") {
+      if (state.selectedRotor === 0) {
+        state.spinSpeed = Math.min(state.spinSpeed + 3.8, 28);
+      } else if (state.selectedRotor === 1) {
+        state.targetAngle = normalizeAngle(state.targetAngle + 0.52);
+      } else {
+        state.outerVel = 3.6;
+      }
+      audio.playTick();
+    }
+    drag.active = false;
+    drag.pointerId = null;
+    canvas.classList.remove("is-dragging");
+  }
+
+  canvas.addEventListener("pointerup", endDrag);
+  canvas.addEventListener("pointercancel", endDrag);
 
   window.addEventListener("keydown", (e) => {
     const key = e.key.toLowerCase();
@@ -1758,6 +1979,10 @@
       keys.left = true;
     } else if (key === "arrowright" || key === "d") {
       keys.right = true;
+    } else if (key === "1" || key === "2" || key === "3") {
+      if (state.mode === "playing") {
+        selectRotor(parseInt(key, 10) - 1, true);
+      }
     } else if (key === " " || key === "enter") {
       if (state.mode === "playing" && key === " ") {
         e.preventDefault();
@@ -1815,6 +2040,14 @@
       audio.unlock();
       const idx = parseInt(card.dataset.level || "0", 10);
       selectLevel(idx);
+    });
+  });
+
+  rotorBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      audio.unlock();
+      const idx = parseInt(btn.dataset.rotor || "1", 10);
+      selectRotor(idx, true);
     });
   });
 

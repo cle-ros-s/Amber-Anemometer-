@@ -109,16 +109,33 @@
       <span class="water-value" id="waterValue">22%</span>
     </aside>
 
-    <!-- Bottom resonance meter during play -->
-    <div class="burst-bar-wrap" id="burstWrap" aria-hidden="true">
-      <div class="burst-label-row">
-        <span>Resonance</span>
-        <span id="comboValue">x1</span>
+    <!-- Bottom Rotor Mechanism Selector + Resonance Meter -->
+    <div class="bottom-hud" id="bottomHud">
+      <div class="rotor-selector" id="rotorSelector" role="tablist" aria-label="Select rotor mechanism">
+        <button class="rotor-btn" type="button" data-rotor="0" role="tab" aria-selected="false" title="Cup Rotor (1)">
+          <span class="rotor-key">1</span>
+          <span>Cups</span>
+        </button>
+        <button class="rotor-btn is-selected" type="button" data-rotor="1" role="tab" aria-selected="true" title="Vane Ring (2)">
+          <span class="rotor-key">2</span>
+          <span>Vane</span>
+        </button>
+        <button class="rotor-btn" type="button" data-rotor="2" role="tab" aria-selected="false" title="Louver Ring (3)">
+          <span class="rotor-key">3</span>
+          <span>Louver</span>
+        </button>
       </div>
-      <div class="burst-track">
-        <div class="burst-fill" id="burstFill"></div>
+
+      <div class="burst-bar-wrap" id="burstWrap" aria-hidden="true">
+        <div class="burst-label-row">
+          <span>Resonance</span>
+          <span id="comboValue">x1</span>
+        </div>
+        <div class="burst-track">
+          <div class="burst-fill" id="burstFill"></div>
+        </div>
+        <div class="burst-hint" id="burstHint">Space / Tap to release amber wave</div>
       </div>
-      <div class="burst-hint" id="burstHint">Space / Tap to release amber wave</div>
     </div>
 
     <!-- Main Menu Overlay -->
