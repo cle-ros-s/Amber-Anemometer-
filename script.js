@@ -1262,6 +1262,7 @@
   }
 
   function returnToMenu() {
+    const lvl = getCurrentLevel();
     state.mode = "title";
     state.items.length = 0;
     state.resinDrops.length = 0;
