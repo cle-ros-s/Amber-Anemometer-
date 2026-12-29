@@ -105,6 +105,11 @@
       ⚠ WATER RISING — Lower levers flooding!
     </div>
 
+    <!-- Resin Storm Warning Alert (Phase 16) -->
+    <div class="resin-warning" id="resinWarning" role="alert" aria-live="assertive">
+      ⚠ RESIN STORM — Incoming drops!
+    </div>
+
     <!-- Left Water Level Indicator -->
     <aside class="water-hud" id="waterHud" aria-label="Cavern water level indicator">
       <span class="water-hud-label">Water</span>
@@ -392,6 +397,20 @@
                 <span class="level-mult">3.5×</span>
               </div>
               <div class="level-meter" aria-label="Difficulty 6 of 6">
+                <span class="is-lit"></span><span class="is-lit"></span><span class="is-lit"></span>
+              </div>
+            </button>
+
+            <button class="level-card" type="button" data-level="6" role="radio" aria-checked="false">
+              <div class="level-card-head">
+                <span class="level-num">VII</span>
+                <div class="level-meta">
+                  <span class="level-name">Resin Storms</span>
+                  <span class="level-sub">5 towers · Storm volleys · Warnings</span>
+                </div>
+                <span class="level-mult">4.0×</span>
+              </div>
+              <div class="level-meter" aria-label="Difficulty 7 of 7">
                 <span class="is-lit"></span><span class="is-lit"></span><span class="is-lit"></span>
               </div>
             </button>

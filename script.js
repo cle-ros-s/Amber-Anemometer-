@@ -20,6 +20,7 @@
   const waterFill = document.getElementById("waterFill");
   const waterValue = document.getElementById("waterValue");
   const waterWarning = document.getElementById("waterWarning");
+  const resinWarning = document.getElementById("resinWarning");
   const tutorialBanner = document.getElementById("tutorialBanner");
   const levelCompleteOverlay = document.getElementById("levelCompleteOverlay");
   const completeLevelLabel = document.getElementById("completeLevelLabel");
@@ -753,6 +754,18 @@
       waterRiseRate: 3.5,
       idleSpin: 4.3,
     },
+    {
+      id: 6,
+      name: "Resin Storms",
+      short: "7 · Storms",
+      isLevel7: true,
+      speedMult: 1.6,
+      gustRateMult: 0.68,
+      shardRateMult: 0.6,
+      scoreMult: 4.0,
+      waterRiseRate: 3.0,
+      idleSpin: 4.5,
+    },
   ];
 
   const state = {
@@ -854,7 +867,7 @@
     // Update Tower Wind Gauges (2 in Level 1, 3 in Levels 2-3, 4 in Level 4)
     const curLvl = getCurrentLevel();
     const isTut = !!curLvl.isTutorial;
-    const totalTowers = isTut ? 2 : curLvl.isLevel6 ? 5 : curLvl.isLevel4 || curLvl.isLevel5 ? 4 : 3;
+    const totalTowers = isTut ? 2 : curLvl.isLevel6 || curLvl.isLevel7 ? 5 : curLvl.isLevel4 || curLvl.isLevel5 ? 4 : 3;
     let syncedCount = 0;
     for (let i = 0; i < totalTowers; i++) {
       const cur = clamp(state.towerCurrent[i], 0, 60);
@@ -903,6 +916,17 @@
         ? "⚠ CRITICAL TIDE — Lower levers submerged!"
         : "⚠ WATER RISING — Lower levers flooding!";
     }
+
+    // Display resin storm warning indicator when drops are warning/falling
+    const hasWarnDrop = state.resinDrops.some((d) => d.phase === "warn");
+    const anyLocked = state.resinLock.some((t) => t > 0);
+    const showResinWarn = !isTut && state.mode === "playing" && (hasWarnDrop || anyLocked);
+    resinWarning.classList.toggle("is-visible", showResinWarn);
+    if (showResinWarn) {
+      resinWarning.textContent = anyLocked
+        ? "⚠ ROTOR BLOCKED — Resin hardening!"
+        : "⚠ RESIN STORM — Incoming drops!";
+    }
   }
 
   function selectRotor(index, playSound = true) {
@@ -927,16 +951,17 @@
     const isLvl4 = !!lvl.isLevel4;
     const isLvl5 = !!lvl.isLevel5;
     const isLvl6 = !!lvl.isLevel6;
+    const isLvl7 = !!lvl.isLevel7;
     hud.classList.toggle("is-visible", visible);
     waterHud.classList.toggle("is-visible", visible && !isTut);
     gaugeRack.classList.toggle("is-visible", visible);
     towerEls[2].style.display = isTut ? "none" : "";
-    towerEls[3].style.display = isLvl4 || isLvl5 || isLvl6 ? "" : "none";
-    towerEls[4].style.display = isLvl6 ? "" : "none";
+    towerEls[3].style.display = isLvl4 || isLvl5 || isLvl6 || isLvl7 ? "" : "none";
+    towerEls[4].style.display = isLvl6 || isLvl7 ? "" : "none";
     rotorBtns[1].style.display = isTut ? "none" : "";
     rotorBtns[2].style.display = isTut || isLvl2 ? "none" : "";
     rotorSelector.classList.toggle("is-visible", visible);
-    tutorialBanner.classList.toggle("is-visible", visible && (isTut || isLvl2 || isLvl3 || isLvl4 || isLvl5 || isLvl6));
+    tutorialBanner.classList.toggle("is-visible", visible && (isTut || isLvl2 || isLvl3 || isLvl4 || isLvl5 || isLvl6 || isLvl7));
     if (isTut) {
       tutorialBanner.innerHTML =
         '<strong>First Breeze:</strong> Drag the <em>Cup Rotor</em> (or press <em>A / D</em>) until both tower gauges match!';
@@ -955,8 +980,14 @@
     } else if (isLvl6) {
       tutorialBanner.innerHTML =
         '<strong>Flooded Controls:</strong> High tide! Use upper wind paths to equalize all <em>5 tower gauges</em>!';
+    } else if (isLvl7) {
+      tutorialBanner.innerHTML =
+        '<strong>Resin Storms:</strong> Watch warning lines &amp; balance all <em>5 towers</em> between resin volleys!';
     }
-    if (!visible) waterWarning.classList.remove("is-visible");
+    if (!visible) {
+      waterWarning.classList.remove("is-visible");
+      resinWarning.classList.remove("is-visible");
+    }
     burstWrap.classList.toggle("is-visible", visible && !isTut);
   }
 
@@ -1026,7 +1057,7 @@
     state.mode = "title";
     state.items.length = 0;
     state.resinDrops.length = 0;
-    state.resinTimer = lvl.isLevel3 ? 3.4 : 4.8;
+    state.resinTimer = lvl.isLevel7 ? 2.0 : lvl.isLevel3 ? 3.4 : 4.8;
     state.resinLock = [0, 0, 0];
     state.particles.length = 0;
     state.waves.length = 0;
@@ -1087,7 +1118,7 @@
     state.shardTimer = 1.65 * lvl.shardRateMult;
     state.items.length = 0;
     state.resinDrops.length = 0;
-    state.resinTimer = lvl.isLevel3 ? 3.4 : 4.8;
+    state.resinTimer = lvl.isLevel7 ? 2.0 : lvl.isLevel3 ? 3.4 : 4.8;
     state.resinLock = [0, 0, 0];
     state.particles.length = 0;
     state.waves.length = 0;
@@ -1369,8 +1400,8 @@
       if (state.equalizeCooldown > 0) {
         state.equalizeCooldown -= dt;
       } else if (state.mode === "playing" && state.allEqualized) {
-        if ((curLvl.isLevel2 || curLvl.isLevel4 || curLvl.isLevel5 || curLvl.isLevel6) && state.elapsed > 0.8) {
-          state.score += curLvl.isLevel6 ? 600 : curLvl.isLevel5 ? 500 : curLvl.isLevel4 ? 400 : 300;
+        if ((curLvl.isLevel2 || curLvl.isLevel4 || curLvl.isLevel5 || curLvl.isLevel6 || curLvl.isLevel7) && state.elapsed > 0.8) {
+          state.score += curLvl.isLevel7 ? 700 : curLvl.isLevel6 ? 600 : curLvl.isLevel5 ? 500 : curLvl.isLevel4 ? 400 : 300;
           completeLevel();
           return;
         }
@@ -1485,20 +1516,27 @@
     if (!lvl.isTutorial && state.mode === "playing") {
       state.resinTimer -= dt;
       if (state.resinTimer <= 0) {
-        state.resinTimer = (lvl.isLevel4 ? 2.3 : lvl.isLevel3 ? 3.6 : 5.2) * rand(0.75, 1.2);
-        const dropX = view.cx + rand(-view.outerRadius * 1.05, view.outerRadius * 1.05);
-        state.resinDrops.push({
-          x: dropX,
-          y: view.height * 0.06,
-          vy: 0,
-          r: rand(7.5, 11.5) * view.scale,
-          warnTimer: rand(0.95, 1.35),
-          phase: "warn", // 'warn' | 'fall'
-          swayAmp: rand(12, 34) * view.scale,
-          swayFreq: rand(2.2, 4.0),
-          swayPhase: rand(0, TWO_PI),
-          baseX: dropX,
-        });
+        state.resinTimer = (lvl.isLevel7 ? 2.1 : lvl.isLevel4 ? 2.3 : lvl.isLevel3 ? 3.6 : 5.2) * rand(0.75, 1.2);
+        const volleyCount = lvl.isLevel7 ? 2 + (Math.random() < 0.45 ? 1 : 0) : 1;
+        for (let v = 0; v < volleyCount; v++) {
+          const dropX = view.cx + rand(-view.outerRadius * 1.15, view.outerRadius * 1.15);
+          const patterns = ["sway", "diagonal", "fast"];
+          const pattern = lvl.isLevel7 ? patterns[Math.floor(Math.random() * patterns.length)] : "sway";
+          state.resinDrops.push({
+            x: dropX,
+            y: view.height * 0.06,
+            vy: 0,
+            vx: pattern === "diagonal" ? rand(-75, 75) * view.scale : 0,
+            r: rand(7.5, 11.5) * view.scale,
+            warnTimer: rand(0.9, 1.3),
+            phase: "warn", // 'warn' | 'fall'
+            pattern,
+            swayAmp: pattern === "sway" ? rand(14, 38) * view.scale : 0,
+            swayFreq: rand(2.2, 4.2),
+            swayPhase: rand(0, TWO_PI),
+            baseX: dropX,
+          });
+        }
       }
     }
 
@@ -1508,14 +1546,18 @@
         rd.warnTimer -= dt;
         if (rd.warnTimer <= 0) {
           rd.phase = "fall";
-          rd.vy = 90 * view.scale;
+          rd.vy = (rd.pattern === "fast" ? 190 : 90) * view.scale;
         }
         continue;
       }
 
-      rd.vy += 420 * view.scale * dt;
+      rd.vy += (rd.pattern === "fast" ? 640 : 420) * view.scale * dt;
       rd.y += rd.vy * dt;
-      rd.x = rd.baseX + Math.sin(state.time * rd.swayFreq + rd.swayPhase) * rd.swayAmp;
+      if (rd.pattern === "diagonal") {
+        rd.x += rd.vx * dt;
+      } else {
+        rd.x = rd.baseX + Math.sin(state.time * rd.swayFreq + rd.swayPhase) * rd.swayAmp;
+      }
 
       const dist = Math.hypot(rd.x - view.cx, rd.y - view.cy);
       if (dist <= view.rotorRadius * 1.12) {

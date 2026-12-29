@@ -489,6 +489,34 @@ body {
   animation: pulseHint 1s ease-in-out infinite;
 }
 
+/* Resin Storm Warning Alert (Phase 16) */
+.resin-warning {
+  position: absolute;
+  top: clamp(168px, 26vh, 198px);
+  left: 50%;
+  transform: translateX(-50%) translateY(-8px);
+  padding: 6px 16px;
+  border-radius: 999px;
+  background: rgba(94, 42, 6, 0.9);
+  border: 1px solid rgba(255, 194, 68, 0.85);
+  color: #ffe8a8;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  box-shadow: 0 0 22px rgba(247, 168, 40, 0.5);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.25s ease, transform 0.25s ease;
+  z-index: 7;
+}
+
+.resin-warning.is-visible {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+  animation: pulseHint 0.9s ease-in-out infinite;
+}
+
 .cup-dots {
   display: flex;
   align-items: center;
