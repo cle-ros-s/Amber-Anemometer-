@@ -722,6 +722,7 @@
     caught: 0,
     resonance: 0, // 0..100
     waterLevel: 22, // 0..100 cavern water level
+    waterRiseTimer: 10, // rises every 10 seconds
 
     // Anemometer physics
     rotorAngle: 0,
@@ -831,6 +832,16 @@
     waterFill.style.height = `${wPct}%`;
     waterValue.textContent = `${Math.round(wPct)}%`;
     waterHud.classList.toggle("is-danger", wPct >= 75);
+
+    // Submerge & disable lower controls when blue water rises high enough
+    const isTut = !!getCurrentLevel().isTutorial;
+    const burstSubmerged = !isTut && wPct >= 55;
+    const rotorSubmerged = !isTut && wPct >= 72;
+    burstWrap.classList.toggle("is-submerged", burstSubmerged);
+    rotorSelector.classList.toggle("is-submerged", rotorSubmerged);
+    rotorBtns.forEach((btn) => {
+      btn.disabled = rotorSubmerged;
+    });
   }
 
   function selectRotor(index, playSound = true) {
@@ -966,6 +977,7 @@
     state.caught = 0;
     state.resonance = 0;
     state.waterLevel = lvl.isTutorial ? 0 : 22;
+    state.waterRiseTimer = 10;
     state.towerTargets = lvl.isTutorial
       ? [24, 24, 24]
       : lvl.isLevel2
@@ -1336,10 +1348,19 @@
       }
     }
 
-    // Spawners & cavern water level ramp up smoothly with elapsed time & selected level
+    // Water rises every 10 seconds on non-tutorial levels
     const lvl = getCurrentLevel();
+    if (!lvl.isTutorial && state.mode === "playing") {
+      state.waterRiseTimer -= dt;
+      if (state.waterRiseTimer <= 0) {
+        state.waterRiseTimer = 10;
+        const surge = lvl.isLevel2 ? 10 : 12;
+        state.waterLevel = clamp(state.waterLevel + surge, 0, 100);
+        spawnFloatingText(view.cx, view.height * 0.72, `WATER RISING +${surge}%`, "#7fd0ff");
+      }
+    }
     const windCalmFactor = 1.25 - clamp(state.windKnots / 70, 0, 0.75);
-    state.waterLevel = clamp(state.waterLevel + lvl.waterRiseRate * windCalmFactor * dt, 0, 100);
+    state.waterLevel = clamp(state.waterLevel + lvl.waterRiseRate * windCalmFactor * dt * 0.35, 0, 100);
     if (state.waterLevel >= 100) {
       state.waterLevel = 62;
       state.cups -= 1;
@@ -2011,47 +2032,47 @@
     if (state.mode === "title" || getCurrentLevel().isTutorial) return;
     const w = view.width;
     const h = view.height;
-    const maxWaterH = h * 0.16;
+    // Keep water cleanly inside the rocky cavern boundaries
+    const padX = w * 0.045;
+    const padBottom = h * 0.025;
+    const innerW = w - padX * 2;
+    const maxWaterH = h * 0.24;
     const waterH = 14 + (clamp(state.waterLevel, 0, 100) / 100) * maxWaterH;
-    const baseY = h - waterH;
-    const danger = state.waterLevel >= 75;
+    const baseY = h - padBottom - waterH;
 
     ctx.save();
     ctx.beginPath();
-    ctx.moveTo(0, h);
+    ctx.moveTo(padX, h - padBottom);
     const segs = 28;
     for (let i = 0; i <= segs; i++) {
       const t = i / segs;
-      const px = t * w;
+      const px = padX + t * innerW;
       const wave =
-        Math.sin(t * 9 + state.time * 2.2) * 3.5 +
-        Math.cos(t * 15 - state.time * 1.4) * 2;
+        Math.sin(t * 10 + state.time * 2.4) * 3.8 +
+        Math.cos(t * 16 - state.time * 1.6) * 2.1;
       ctx.lineTo(px, baseY + wave);
     }
-    ctx.lineTo(w, h);
+    ctx.lineTo(w - padX, h - padBottom);
     ctx.closePath();
 
-    const wg = ctx.createLinearGradient(0, baseY - 6, 0, h);
-    if (danger) {
-      wg.addColorStop(0, "rgba(232, 108, 62, 0.42)");
-      wg.addColorStop(1, "rgba(72, 22, 10, 0.62)");
-    } else {
-      wg.addColorStop(0, "rgba(92, 198, 190, 0.34)");
-      wg.addColorStop(1, "rgba(16, 48, 52, 0.58)");
-    }
+    // Animated blue cavern water gradient
+    const wg = ctx.createLinearGradient(0, baseY - 6, 0, h - padBottom);
+    wg.addColorStop(0, "rgba(96, 200, 255, 0.46)");
+    wg.addColorStop(0.5, "rgba(28, 108, 182, 0.56)");
+    wg.addColorStop(1, "rgba(10, 42, 82, 0.74)");
     ctx.fillStyle = wg;
     ctx.fill();
 
-    // Soft glowing water crest line
-    ctx.strokeStyle = danger ? "rgba(255, 196, 130, 0.55)" : "rgba(182, 245, 238, 0.45)";
-    ctx.lineWidth = 1.6 * view.scale;
+    // Bright animated blue water crest line
+    ctx.strokeStyle = "rgba(180, 232, 255, 0.65)";
+    ctx.lineWidth = 1.8 * view.scale;
     ctx.beginPath();
     for (let i = 0; i <= segs; i++) {
       const t = i / segs;
-      const px = t * w;
+      const px = padX + t * innerW;
       const wave =
-        Math.sin(t * 9 + state.time * 2.2) * 3.5 +
-        Math.cos(t * 15 - state.time * 1.4) * 2;
+        Math.sin(t * 10 + state.time * 2.4) * 3.8 +
+        Math.cos(t * 16 - state.time * 1.6) * 2.1;
       if (i === 0) ctx.moveTo(px, baseY + wave);
       else ctx.lineTo(px, baseY + wave);
     }

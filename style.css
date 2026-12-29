@@ -262,14 +262,30 @@ body {
   right: 0;
   bottom: 0;
   height: 22%;
-  background: linear-gradient(180deg, rgba(114, 214, 206, 0.92) 0%, rgba(44, 134, 138, 0.95) 55%, rgba(20, 68, 74, 0.98) 100%);
-  box-shadow: 0 0 14px rgba(100, 210, 202, 0.42);
-  transition: height 0.15s linear, background 0.3s ease;
+  background: linear-gradient(180deg, rgba(112, 206, 255, 0.94) 0%, rgba(30, 114, 184, 0.96) 55%, rgba(12, 48, 86, 0.98) 100%);
+  box-shadow: 0 0 14px rgba(84, 186, 255, 0.45);
+  transition: height 0.25s ease, background 0.3s ease;
 }
 
 .water-hud.is-danger .water-fill {
-  background: linear-gradient(180deg, rgba(255, 164, 92, 0.95) 0%, rgba(214, 78, 44, 0.96) 60%, rgba(110, 28, 16, 0.98) 100%);
-  box-shadow: 0 0 14px rgba(240, 102, 62, 0.5);
+  background: linear-gradient(180deg, rgba(140, 224, 255, 0.96) 0%, rgba(28, 92, 168, 0.98) 55%, rgba(10, 32, 72, 1) 100%);
+  box-shadow: 0 0 16px rgba(96, 198, 255, 0.65);
+}
+
+.rotor-selector.is-submerged,
+.burst-bar-wrap.is-submerged {
+  position: relative;
+  opacity: 0.48 !important;
+  filter: hue-rotate(155deg) saturate(0.8);
+  border-color: rgba(96, 198, 255, 0.6) !important;
+}
+
+.rotor-selector.is-submerged {
+  pointer-events: none !important;
+}
+
+.rotor-selector.is-submerged button {
+  cursor: not-allowed;
 }
 
 .water-surface {
