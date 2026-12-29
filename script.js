@@ -1054,7 +1054,6 @@
     waterHud.classList.toggle("is-danger", wPct >= 75);
 
     // Submerge & disable lower controls when blue water rises high enough
-    const isTut = !!getCurrentLevel().isTutorial;
     const burstSubmerged = !isTut && wPct >= 55;
     const rotorSubmerged = !isTut && wPct >= 72;
     burstWrap.classList.toggle("is-submerged", burstSubmerged);
