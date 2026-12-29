@@ -8,6 +8,7 @@
   const ctx = canvas.getContext("2d");
 
   const hud = document.getElementById("hud");
+  const hudLevelValue = document.getElementById("hudLevelValue");
   const windValue = document.getElementById("windValue");
   const scoreValue = document.getElementById("scoreValue");
   const bestValue = document.getElementById("bestValue");
@@ -17,9 +18,24 @@
   const comboValue = document.getElementById("comboValue");
 
   const titleOverlay = document.getElementById("titleOverlay");
+  const mainMenuPanel = document.getElementById("mainMenuPanel");
+  const levelMenuPanel = document.getElementById("levelMenuPanel");
+  const howToMenuPanel = document.getElementById("howToMenuPanel");
   const gameOverOverlay = document.getElementById("gameOverOverlay");
+
   const startBtn = document.getElementById("startBtn");
+  const levelSelectBtn = document.getElementById("levelSelectBtn");
+  const howToPlayBtn = document.getElementById("howToPlayBtn");
+  const levelBackBtn = document.getElementById("levelBackBtn");
+  const howBackBtn = document.getElementById("howBackBtn");
+  const launchLevelBtn = document.getElementById("launchLevelBtn");
+  const howStartBtn = document.getElementById("howStartBtn");
+  const selectedLevelText = document.getElementById("selectedLevelText");
+  const levelCards = document.querySelectorAll(".level-card");
+
+  const hudMenuBtn = document.getElementById("hudMenuBtn");
   const restartBtn = document.getElementById("restartBtn");
+  const overMenuBtn = document.getElementById("overMenuBtn");
 
   const finalScore = document.getElementById("finalScore");
   const finalBest = document.getElementById("finalBest");
@@ -30,6 +46,12 @@
   const soundWave1 = document.getElementById("soundWave1");
   const soundWave2 = document.getElementById("soundWave2");
   const soundMuteX = document.getElementById("soundMuteX");
+  const menuMuteBtn = document.getElementById("menuMuteBtn");
+  const menuSoundWave1 = document.getElementById("menuSoundWave1");
+  const menuSoundWave2 = document.getElementById("menuSoundWave2");
+  const menuSoundMuteX = document.getElementById("menuSoundMuteX");
+  const menuSoundLabel = document.getElementById("menuSoundLabel");
+  const menuSoundPill = document.getElementById("menuSoundPill");
 
   // -------------------------------------------------------------------------
   // Constants & Helpers
@@ -220,6 +242,15 @@
       soundWave1.style.display = this.muted ? "none" : "";
       soundWave2.style.display = this.muted ? "none" : "";
       soundMuteX.style.display = this.muted ? "" : "none";
+
+      menuSoundWave1.style.display = this.muted ? "none" : "";
+      menuSoundWave2.style.display = this.muted ? "none" : "";
+      menuSoundMuteX.style.display = this.muted ? "" : "none";
+      menuSoundLabel.textContent = this.muted ? "Sound: Off" : "Sound: On";
+      menuSoundPill.textContent = this.muted ? "OFF" : "ON";
+      menuMuteBtn.classList.toggle("is-muted", this.muted);
+      menuMuteBtn.setAttribute("aria-pressed", String(!this.muted));
+
       if (!this.muted) {
         this.unlock();
       } else if (this.windGain && this.ctx) {
@@ -570,8 +601,43 @@
   const GUARD_HALF_ARC = 0.62;  // ~71 deg bronze shard-guard arc on opposite side
   const MAX_CUPS = 3;
 
+  const LEVELS = [
+    {
+      id: 0,
+      name: "Gentle Drift",
+      short: "1 · Drift",
+      speedMult: 0.9,
+      gustRateMult: 1.0,
+      shardRateMult: 1.25,
+      scoreMult: 1.0,
+      idleSpin: 2.3,
+    },
+    {
+      id: 1,
+      name: "Amber Gale",
+      short: "2 · Gale",
+      speedMult: 1.15,
+      gustRateMult: 0.88,
+      shardRateMult: 0.86,
+      scoreMult: 1.4,
+      idleSpin: 2.9,
+    },
+    {
+      id: 2,
+      name: "Obsidian Tempest",
+      short: "3 · Tempest",
+      speedMult: 1.38,
+      gustRateMult: 0.78,
+      shardRateMult: 0.66,
+      scoreMult: 2.0,
+      idleSpin: 3.6,
+    },
+  ];
+
   const state = {
     mode: "title", // 'title' | 'playing' | 'gameover'
+    menuPanel: "main", // 'main' | 'levels' | 'howto'
+    levelIndex: 0,
     time: 0,
     score: 0,
     best: loadBestScore(),
@@ -634,7 +700,53 @@
     burstWrap.classList.toggle("is-ready", state.resonance >= 100);
   }
 
+  function getCurrentLevel() {
+    return LEVELS[state.levelIndex] || LEVELS[0];
+  }
+
+  function showMenuPanel(panelName) {
+    state.menuPanel = panelName;
+    mainMenuPanel.classList.toggle("is-active", panelName === "main");
+    levelMenuPanel.classList.toggle("is-active", panelName === "levels");
+    howToMenuPanel.classList.toggle("is-active", panelName === "howto");
+  }
+
+  function selectLevel(index) {
+    const safeIdx = clamp(index, 0, LEVELS.length - 1);
+    state.levelIndex = safeIdx;
+    const lvl = LEVELS[safeIdx];
+    selectedLevelText.textContent = `Level ${safeIdx + 1} · ${lvl.name}`;
+    hudLevelValue.textContent = lvl.short;
+    levelCards.forEach((card, idx) => {
+      const active = idx === safeIdx;
+      card.classList.toggle("is-selected", active);
+      card.setAttribute("aria-checked", String(active));
+    });
+  }
+
+  function returnToMenu() {
+    state.mode = "title";
+    state.items.length = 0;
+    state.particles.length = 0;
+    state.waves.length = 0;
+    state.floatingTexts.length = 0;
+    state.combo = 1;
+    state.comboTimer = 0;
+    state.hitFlash = 0;
+    state.cupFlash = 0;
+    state.shake = 0;
+    keys.left = false;
+    keys.right = false;
+
+    hud.classList.remove("is-visible");
+    burstWrap.classList.remove("is-visible");
+    gameOverOverlay.classList.remove("is-visible");
+    showMenuPanel("main");
+    titleOverlay.classList.add("is-visible");
+  }
+
   function startGame() {
+    const lvl = getCurrentLevel();
     audio.unlock();
     state.mode = "playing";
     state.score = 0;
@@ -643,20 +755,21 @@
     state.comboTimer = 0;
     state.caught = 0;
     state.resonance = 0;
-    state.spinSpeed = 2.6;
+    state.spinSpeed = lvl.idleSpin;
     state.peakKnots = 0;
     state.windKnots = 0;
     state.cupFlash = 0;
     state.hitFlash = 0;
     state.shake = 0;
     state.elapsed = 0;
-    state.gustTimer = 0.45;
-    state.shardTimer = 1.65;
+    state.gustTimer = 0.45 * lvl.gustRateMult;
+    state.shardTimer = 1.65 * lvl.shardRateMult;
     state.items.length = 0;
     state.particles.length = 0;
     state.waves.length = 0;
     state.floatingTexts.length = 0;
 
+    hudLevelValue.textContent = lvl.short;
     updateCupDots();
     updateHUD();
 
@@ -692,10 +805,11 @@
     const x = view.cx + Math.cos(angle) * spawnDist;
     const y = view.cy + Math.sin(angle) * spawnDist;
 
+    const lvl = getCurrentLevel();
     const difficulty = clamp(state.elapsed / 70, 0, 1);
-    const baseSpeed = kind === "gust"
-      ? lerp(155, 290, difficulty) * rand(0.92, 1.15) * view.scale
-      : lerp(135, 255, difficulty) * rand(0.9, 1.12) * view.scale;
+    const baseSpeed = (kind === "gust"
+      ? lerp(155, 290, difficulty) * rand(0.92, 1.15)
+      : lerp(135, 255, difficulty) * rand(0.9, 1.12)) * lvl.speedMult * view.scale;
 
     // Slight tangential swirl for gusts so the cavern feels windy
     const dirX = (view.cx - x) / spawnDist;
@@ -879,18 +993,19 @@
       }
     }
 
-    // Spawners ramp up smoothly with elapsed time
+    // Spawners ramp up smoothly with elapsed time & selected level
+    const lvl = getCurrentLevel();
     const difficulty = clamp(state.elapsed / 75, 0, 1);
     state.gustTimer -= dt;
     if (state.gustTimer <= 0) {
       spawnEntity("gust");
-      state.gustTimer = lerp(1.12, 0.56, difficulty) * rand(0.82, 1.18);
+      state.gustTimer = lerp(1.12, 0.56, difficulty) * lvl.gustRateMult * rand(0.82, 1.18);
     }
 
     state.shardTimer -= dt;
     if (state.shardTimer <= 0) {
       spawnEntity("shard");
-      state.shardTimer = lerp(2.1, 0.92, difficulty) * rand(0.8, 1.2);
+      state.shardTimer = lerp(2.1, 0.92, difficulty) * lvl.shardRateMult * rand(0.8, 1.2);
     }
 
     // Update items & handle ring/rotor collisions
@@ -921,7 +1036,7 @@
           state.caught += 1;
           state.combo = Math.min(state.combo + 1, 12);
           state.comboTimer = 4.2;
-          const pts = 20 * state.combo;
+          const pts = Math.round(20 * state.combo * lvl.scoreMult);
           state.score += pts;
           state.spinSpeed = Math.min(state.spinSpeed + 2.8, 28);
           state.resonance = Math.min(100, state.resonance + 12);
@@ -1488,6 +1603,8 @@
       }
     } else if (key === "m") {
       audio.toggleMute();
+    } else if (key === "escape" && state.mode === "title" && state.menuPanel !== "main") {
+      showMenuPanel("main");
     }
   });
 
@@ -1498,8 +1615,33 @@
   });
 
   startBtn.addEventListener("click", startGame);
+  launchLevelBtn.addEventListener("click", startGame);
+  howStartBtn.addEventListener("click", startGame);
   restartBtn.addEventListener("click", startGame);
+  hudMenuBtn.addEventListener("click", returnToMenu);
+  overMenuBtn.addEventListener("click", returnToMenu);
+
+  levelSelectBtn.addEventListener("click", () => {
+    audio.unlock();
+    showMenuPanel("levels");
+  });
+  howToPlayBtn.addEventListener("click", () => {
+    audio.unlock();
+    showMenuPanel("howto");
+  });
+  levelBackBtn.addEventListener("click", () => showMenuPanel("main"));
+  howBackBtn.addEventListener("click", () => showMenuPanel("main"));
+
+  levelCards.forEach((card) => {
+    card.addEventListener("click", () => {
+      audio.unlock();
+      const idx = parseInt(card.dataset.level || "0", 10);
+      selectLevel(idx);
+    });
+  });
+
   muteBtn.addEventListener("click", () => audio.toggleMute());
+  menuMuteBtn.addEventListener("click", () => audio.toggleMute());
 
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) {
@@ -1514,6 +1656,7 @@
 
   // Boot
   resize();
+  selectLevel(0);
   updateCupDots();
   updateHUD();
   rafId = requestAnimationFrame(loop);
