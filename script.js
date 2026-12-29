@@ -19,6 +19,7 @@
   const waterHud = document.getElementById("waterHud");
   const waterFill = document.getElementById("waterFill");
   const waterValue = document.getElementById("waterValue");
+  const waterWarning = document.getElementById("waterWarning");
   const tutorialBanner = document.getElementById("tutorialBanner");
   const levelCompleteOverlay = document.getElementById("levelCompleteOverlay");
   const completeLevelLabel = document.getElementById("completeLevelLabel");
@@ -698,14 +699,15 @@
     },
     {
       id: 2,
-      name: "Obsidian Tempest",
-      short: "3 · Tempest",
-      speedMult: 1.38,
-      gustRateMult: 0.78,
-      shardRateMult: 0.66,
+      name: "Rising Waters",
+      short: "3 · Waters",
+      isLevel3: true,
+      speedMult: 1.32,
+      gustRateMult: 0.8,
+      shardRateMult: 0.72,
       scoreMult: 2.0,
-      waterRiseRate: 3.1,
-      idleSpin: 3.6,
+      waterRiseRate: 2.8,
+      idleSpin: 3.4,
     },
   ];
 
@@ -842,6 +844,15 @@
     rotorBtns.forEach((btn) => {
       btn.disabled = rotorSubmerged;
     });
+
+    // Display water warning banner at high/critical tide
+    const showWarn = !isTut && state.mode === "playing" && wPct >= 60;
+    waterWarning.classList.toggle("is-visible", showWarn);
+    if (showWarn) {
+      waterWarning.textContent = rotorSubmerged
+        ? "⚠ CRITICAL TIDE — Lower levers submerged!"
+        : "⚠ WATER RISING — Lower levers flooding!";
+    }
   }
 
   function selectRotor(index, playSound = true) {
@@ -862,6 +873,7 @@
     const lvl = getCurrentLevel();
     const isTut = !!lvl.isTutorial;
     const isLvl2 = !!lvl.isLevel2;
+    const isLvl3 = !!lvl.isLevel3;
     hud.classList.toggle("is-visible", visible);
     waterHud.classList.toggle("is-visible", visible && !isTut);
     gaugeRack.classList.toggle("is-visible", visible);
@@ -869,14 +881,18 @@
     rotorBtns[1].style.display = isTut ? "none" : "";
     rotorBtns[2].style.display = isTut || isLvl2 ? "none" : "";
     rotorSelector.classList.toggle("is-visible", visible);
-    tutorialBanner.classList.toggle("is-visible", visible && (isTut || isLvl2));
+    tutorialBanner.classList.toggle("is-visible", visible && (isTut || isLvl2 || isLvl3));
     if (isTut) {
       tutorialBanner.innerHTML =
         '<strong>First Breeze:</strong> Drag the <em>Cup Rotor</em> (or press <em>A / D</em>) until both tower gauges match!';
     } else if (isLvl2) {
       tutorialBanner.innerHTML =
         '<strong>Wind Connection:</strong> Adjust <em>Cups (1)</em> &amp; <em>Vane (2)</em> to equalize all 3 tower gauges!';
+    } else if (isLvl3) {
+      tutorialBanner.innerHTML =
+        '<strong>Rising Waters:</strong> Adjust all <em>3 rotors</em> before the tide submerges lower levers!';
     }
+    if (!visible) waterWarning.classList.remove("is-visible");
     burstWrap.classList.toggle("is-visible", visible && !isTut);
   }
 
@@ -976,7 +992,7 @@
     state.comboTimer = 0;
     state.caught = 0;
     state.resonance = 0;
-    state.waterLevel = lvl.isTutorial ? 0 : 22;
+    state.waterLevel = lvl.isTutorial ? 0 : lvl.isLevel3 ? 32 : 22;
     state.waterRiseTimer = 10;
     state.towerTargets = lvl.isTutorial
       ? [24, 24, 24]

@@ -452,6 +452,34 @@ body {
   font-weight: 600;
 }
 
+/* Water Warning Alert (Phase 11) */
+.water-warning {
+  position: absolute;
+  top: clamp(134px, 21vh, 162px);
+  left: 50%;
+  transform: translateX(-50%) translateY(-8px);
+  padding: 6px 16px;
+  border-radius: 999px;
+  background: rgba(16, 46, 84, 0.88);
+  border: 1px solid rgba(112, 206, 255, 0.82);
+  color: #d8f4ff;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  box-shadow: 0 0 22px rgba(84, 186, 255, 0.5);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.25s ease, transform 0.25s ease;
+  z-index: 7;
+}
+
+.water-warning.is-visible {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+  animation: pulseHint 1s ease-in-out infinite;
+}
+
 .cup-dots {
   display: flex;
   align-items: center;
