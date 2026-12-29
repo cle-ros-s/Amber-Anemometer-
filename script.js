@@ -1014,6 +1014,33 @@
     updateHUD();
   }
 
+  // Dedicated wind-flow particles traveling between connected rotors
+  const windParticles = [];
+
+  function spawnWindStreamParticle() {
+    const startAngle = state.outerAngle + (Math.floor(Math.random() * 4) * Math.PI) / 2 + Math.PI / 4 + rand(-0.28, 0.28);
+    windParticles.push({
+      angle: startAngle,
+      r: view.outerRadius * rand(0.96, 1.06),
+      speed: rand(70, 130) * view.scale,
+      swirl: rand(-1.2, 1.2),
+      alpha: rand(0.35, 0.85),
+      size: rand(1.4, 2.8) * view.scale,
+      life: 1.0,
+    });
+  }
+
+  function computeWindAlignment() {
+    // Measures how well the Outer Louver gaps align with the Vane Ring funnel
+    let bestGap = Math.PI;
+    for (let i = 0; i < 4; i++) {
+      const gapAngle = state.outerAngle + (i * Math.PI) / 2 + Math.PI / 4;
+      const d = Math.abs(angleDiff(gapAngle, state.ringAngle));
+      if (d < bestGap) bestGap = d;
+    }
+    return clamp(1 - bestGap / (Math.PI / 4), 0, 1);
+  }
+
   // -------------------------------------------------------------------------
   // Update Loop
   // -------------------------------------------------------------------------
@@ -1083,14 +1110,34 @@
       state.outerAngle = normalizeAngle(state.outerAngle - 0.14 * dt);
     }
 
-    // Rotor physics & wind speed readout
-    const idleSpin = state.mode === "playing" ? 1.8 : 2.1;
+    // Connected-rotor wind alignment & dynamic wind speed modulation
+    const windAlign = computeWindAlignment();
+    const idleSpin = (state.mode === "playing" ? 1.8 : 2.1) + windAlign * 2.2;
     if (!drag.active || state.selectedRotor !== 0) {
       state.spinSpeed = lerp(state.spinSpeed, idleSpin, dt * 0.42);
     }
     state.rotorAngle = (state.rotorAngle + state.spinSpeed * dt) % TWO_PI;
 
-    state.windKnots = clamp((Math.abs(state.spinSpeed) - 0.8) * 3.8, 0, 120);
+    // Update simulated wind particles flowing Outer Louver -> Vane -> Cup Rotor
+    const targetCount = Math.round(18 + windAlign * 26);
+    if (windParticles.length < targetCount && Math.random() < 0.65) {
+      spawnWindStreamParticle();
+    }
+    const flowDir = state.spinSpeed >= 0 ? 1 : -1;
+    const flowMult = 0.75 + windAlign * 1.15 + clamp(Math.abs(state.spinSpeed) / 14, 0, 1.2);
+    for (let i = windParticles.length - 1; i >= 0; i--) {
+      const wp = windParticles[i];
+      wp.r -= wp.speed * flowMult * dt;
+      // Curve gently toward the Vane Ring funnel angle as wind travels inward
+      const pull = angleDiff(state.ringAngle, wp.angle);
+      wp.angle = normalizeAngle(wp.angle + (pull * 1.8 + wp.swirl * flowDir * 0.65) * dt);
+      wp.life = clamp((wp.r - view.rotorRadius * 0.5) / (view.outerRadius - view.rotorRadius * 0.5), 0, 1);
+      if (wp.r <= view.rotorRadius * 0.55) {
+        windParticles.splice(i, 1);
+      }
+    }
+
+    state.windKnots = clamp((Math.abs(state.spinSpeed) - 0.8) * 3.8 + windAlign * 14, 0, 120);
     if (state.mode === "playing" && state.windKnots > state.peakKnots) {
       state.peakKnots = state.windKnots;
     }
@@ -1868,6 +1915,30 @@
     ctx.restore();
   }
 
+  function drawWindParticles() {
+    ctx.save();
+    for (const wp of windParticles) {
+      const x = view.cx + Math.cos(wp.angle) * wp.r;
+      const y = view.cy + Math.sin(wp.angle) * wp.r;
+      const a = wp.alpha * wp.life;
+      ctx.fillStyle = `rgba(255, 228, 146, ${a})`;
+      ctx.beginPath();
+      ctx.arc(x, y, wp.size, 0, TWO_PI);
+      ctx.fill();
+
+      // Short trailing streak pointing along radial flow
+      const tx = view.cx + Math.cos(wp.angle) * (wp.r + wp.size * 3.6);
+      const ty = view.cy + Math.sin(wp.angle) * (wp.r + wp.size * 3.6);
+      ctx.strokeStyle = `rgba(255, 206, 102, ${a * 0.55})`;
+      ctx.lineWidth = wp.size * 0.85;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(tx, ty);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   function render() {
     ctx.save();
 
@@ -1886,7 +1957,10 @@
     // 3. Subtle rising subterranean water line
     drawCavernWater();
 
-    // 4. Central anemometer, pedestal, orbiting funnel & bronze guard
+    // 4. Connected-rotor wind stream particles
+    drawWindParticles();
+
+    // 5. Central anemometer, pedestal, orbiting funnel & bronze guard
     drawAnemometer();
 
     // 5. Active wind gusts & obsidian shards
