@@ -1182,6 +1182,8 @@
     nextLevelBtn.style.display = state.levelIndex < LEVELS.length - 1 ? "" : "none";
 
     audio.playLevelComplete();
+    state.waves.push({ r: view.rotorRadius * 0.5, maxR: Math.max(view.width, view.height) * 0.72, alpha: 0.95 });
+    spawnParticles(view.cx, view.cy, 36, "#ffe28a", 80, 260, 2.2, 5.2, 0.38, 0.9);
     spawnParticles(view.cx, view.cy, 28, "#72d6ce", 70, 240, 2.2, 5, 0.35, 0.8);
     syncPauseButton();
     setHudVisible(false);
@@ -1939,17 +1941,26 @@
   // Rendering
   // -------------------------------------------------------------------------
   function drawAmbientEffects() {
-    // Subtle breathing glow around background amber crystals
+    // Subtle breathing glow & tiny shimmer around background amber crystals
     for (const c of crystalPositions) {
-      const pulse = 0.06 + Math.sin(state.time * 1.6 + c.phase) * 0.04;
-      const g = ctx.createRadialGradient(c.x, c.y, 2, c.x, c.y, c.r);
-      g.addColorStop(0, `rgba(255, 200, 86, ${pulse})`);
+      const pulse = 0.08 + Math.sin(state.time * 1.9 + c.phase) * 0.055;
+      const g = ctx.createRadialGradient(c.x, c.y, 2, c.x, c.y, c.r * 1.25);
+      g.addColorStop(0, `rgba(255, 214, 102, ${pulse * 1.4})`);
+      g.addColorStop(0.55, `rgba(240, 150, 32, ${pulse * 0.6})`);
       g.addColorStop(1, "rgba(255, 160, 40, 0)");
       ctx.fillStyle = g;
       ctx.beginPath();
-      ctx.arc(c.x, c.y, c.r, 0, TWO_PI);
+      ctx.arc(c.x, c.y, c.r * 1.25, 0, TWO_PI);
       ctx.fill();
     }
+
+    // Soft glowing cavern atmosphere pulse
+    const ambPulse = 0.04 + Math.sin(state.time * 0.9) * 0.025;
+    const ambGrad = ctx.createRadialGradient(view.cx, view.cy * 0.85, 20, view.cx, view.cy * 0.85, Math.max(view.width, view.height) * 0.52);
+    ambGrad.addColorStop(0, `rgba(255, 198, 84, ${ambPulse})`);
+    ambGrad.addColorStop(1, "rgba(255, 140, 20, 0)");
+    ctx.fillStyle = ambGrad;
+    ctx.fillRect(0, 0, view.width, view.height);
 
     // Translucent wind stream ribbons drifting across the cavern
     ctx.save();
@@ -2550,7 +2561,15 @@
         ctx.arc(rd.x, rd.y, rd.r * (0.95 + pulse * 0.25), 0, TWO_PI);
         ctx.fill();
       } else {
-        // Falling amber resin teardrop
+        // Falling amber resin teardrop with subtle dripping trail
+        ctx.strokeStyle = "rgba(255, 186, 56, 0.38)";
+        ctx.lineWidth = rd.r * 0.55;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(rd.x, rd.y - rd.r * 2.8);
+        ctx.lineTo(rd.x, rd.y - rd.r * 0.6);
+        ctx.stroke();
+
         const g = ctx.createRadialGradient(rd.x - rd.r * 0.2, rd.y - rd.r * 0.2, 1, rd.x, rd.y, rd.r * 1.4);
         g.addColorStop(0, "#fff2ba");
         g.addColorStop(0.5, "#f29b22");
