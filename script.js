@@ -752,6 +752,9 @@
     equalizeCooldown: 0,
     allEqualized: false,
     items: [],
+    resinDrops: [],
+    resinTimer: 4.5,
+    resinLock: [0, 0, 0], // seconds remaining for each rotor (0=Cups, 1=Vane, 2=Louver)
     particles: [],
     waves: [],
     floatingTexts: [],
@@ -841,8 +844,10 @@
     const rotorSubmerged = !isTut && wPct >= 72;
     burstWrap.classList.toggle("is-submerged", burstSubmerged);
     rotorSelector.classList.toggle("is-submerged", rotorSubmerged);
-    rotorBtns.forEach((btn) => {
-      btn.disabled = rotorSubmerged;
+    rotorBtns.forEach((btn, idx) => {
+      const resined = state.resinLock[idx] > 0;
+      btn.classList.toggle("is-resined", resined);
+      btn.disabled = rotorSubmerged || resined;
     });
 
     // Display water warning banner at high/critical tide
@@ -961,6 +966,9 @@
   function returnToMenu() {
     state.mode = "title";
     state.items.length = 0;
+    state.resinDrops.length = 0;
+    state.resinTimer = lvl.isLevel3 ? 3.4 : 4.8;
+    state.resinLock = [0, 0, 0];
     state.particles.length = 0;
     state.waves.length = 0;
     state.floatingTexts.length = 0;
@@ -1013,6 +1021,9 @@
     state.gustTimer = 0.45 * lvl.gustRateMult;
     state.shardTimer = 1.65 * lvl.shardRateMult;
     state.items.length = 0;
+    state.resinDrops.length = 0;
+    state.resinTimer = lvl.isLevel3 ? 3.4 : 4.8;
+    state.resinLock = [0, 0, 0];
     state.particles.length = 0;
     state.waves.length = 0;
     state.floatingTexts.length = 0;
@@ -1391,6 +1402,75 @@
         updateHUD();
         endGame();
         return;
+      }
+    }
+
+    // Decay hardened resin lock timers on each rotor
+    for (let r = 0; r < 3; r++) {
+      if (state.resinLock[r] > 0) {
+        state.resinLock[r] = Math.max(0, state.resinLock[r] - dt);
+      }
+    }
+
+    // Spawn & update falling amber resin drops (non-tutorial levels)
+    if (!lvl.isTutorial && state.mode === "playing") {
+      state.resinTimer -= dt;
+      if (state.resinTimer <= 0) {
+        state.resinTimer = (lvl.isLevel3 ? 3.6 : 5.2) * rand(0.75, 1.2);
+        const dropX = view.cx + rand(-view.outerRadius * 1.05, view.outerRadius * 1.05);
+        state.resinDrops.push({
+          x: dropX,
+          y: view.height * 0.06,
+          vy: 0,
+          r: rand(7.5, 11.5) * view.scale,
+          warnTimer: rand(0.95, 1.35),
+          phase: "warn", // 'warn' | 'fall'
+          swayAmp: rand(12, 34) * view.scale,
+          swayFreq: rand(2.2, 4.0),
+          swayPhase: rand(0, TWO_PI),
+          baseX: dropX,
+        });
+      }
+    }
+
+    for (let i = state.resinDrops.length - 1; i >= 0; i--) {
+      const rd = state.resinDrops[i];
+      if (rd.phase === "warn") {
+        rd.warnTimer -= dt;
+        if (rd.warnTimer <= 0) {
+          rd.phase = "fall";
+          rd.vy = 90 * view.scale;
+        }
+        continue;
+      }
+
+      rd.vy += 420 * view.scale * dt;
+      rd.y += rd.vy * dt;
+      rd.x = rd.baseX + Math.sin(state.time * rd.swayFreq + rd.swayPhase) * rd.swayAmp;
+
+      const dist = Math.hypot(rd.x - view.cx, rd.y - view.cy);
+      if (dist <= view.rotorRadius * 1.12) {
+        state.resinLock[0] = 3.0;
+        state.spinSpeed *= 0.45;
+        spawnParticles(rd.x, rd.y, 12, "#f7a828", 40, 140, 2, 4.2, 0.25, 0.6);
+        spawnFloatingText(rd.x, rd.y - 12, "CUPS RESINED!", "#ffd278");
+        audio.playHit();
+        state.resinDrops.splice(i, 1);
+      } else if (Math.abs(dist - view.ringRadius) <= 14 * view.scale) {
+        state.resinLock[1] = 2.8;
+        spawnParticles(rd.x, rd.y, 10, "#f7a828", 40, 130, 1.8, 3.8, 0.22, 0.55);
+        spawnFloatingText(rd.x, rd.y - 12, "VANE RESINED!", "#ffd278");
+        audio.playDeflect();
+        state.resinDrops.splice(i, 1);
+      } else if (Math.abs(dist - view.outerRadius) <= 12 * view.scale && !lvl.isLevel2) {
+        state.resinLock[2] = 2.6;
+        spawnParticles(rd.x, rd.y, 10, "#f7a828", 40, 120, 1.8, 3.6, 0.2, 0.5);
+        spawnFloatingText(rd.x, rd.y - 12, "LOUVER RESINED!", "#ffd278");
+        audio.playDeflect();
+        state.resinDrops.splice(i, 1);
+      } else if (rd.y >= view.height - 16) {
+        spawnParticles(rd.x, rd.y, 8, "#f0a22e", 30, 100, 1.6, 3.2, 0.2, 0.45);
+        state.resinDrops.splice(i, 1);
       }
     }
 
@@ -2120,6 +2200,44 @@
     ctx.restore();
   }
 
+  function drawResinDrops() {
+    ctx.save();
+    for (const rd of state.resinDrops) {
+      if (rd.phase === "warn") {
+        const pulse = 0.45 + Math.sin(state.time * 14) * 0.35;
+        // Vertical dashed warning line before drop falls
+        ctx.strokeStyle = `rgba(255, 198, 72, ${pulse * 0.55})`;
+        ctx.lineWidth = 1.6 * view.scale;
+        ctx.setLineDash([5 * view.scale, 6 * view.scale]);
+        ctx.beginPath();
+        ctx.moveTo(rd.x, rd.y);
+        ctx.lineTo(rd.x, view.height * 0.85);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Glowing warning droplet clinging to ceiling
+        ctx.fillStyle = `rgba(255, 192, 54, ${0.65 + pulse * 0.35})`;
+        ctx.beginPath();
+        ctx.arc(rd.x, rd.y, rd.r * (0.95 + pulse * 0.25), 0, TWO_PI);
+        ctx.fill();
+      } else {
+        // Falling amber resin teardrop
+        const g = ctx.createRadialGradient(rd.x - rd.r * 0.2, rd.y - rd.r * 0.2, 1, rd.x, rd.y, rd.r * 1.4);
+        g.addColorStop(0, "#fff2ba");
+        g.addColorStop(0.5, "#f29b22");
+        g.addColorStop(1, "#9c4808");
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.moveTo(rd.x, rd.y - rd.r * 1.45);
+        ctx.quadraticCurveTo(rd.x + rd.r, rd.y, rd.x, rd.y + rd.r);
+        ctx.quadraticCurveTo(rd.x - rd.r, rd.y, rd.x, rd.y - rd.r * 1.45);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
   function render() {
     ctx.save();
 
@@ -2144,8 +2262,9 @@
     // 5. Central anemometer, pedestal, orbiting funnel & bronze guard
     drawAnemometer();
 
-    // 5. Active wind gusts & obsidian shards
+    // 5. Active wind gusts, obsidian shards & falling resin drops
     drawItems();
+    drawResinDrops();
 
     // 6. Particles, shockwaves & popups
     drawEffects();
