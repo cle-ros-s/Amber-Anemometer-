@@ -190,6 +190,18 @@
         </svg>
         <span class="tower-readout" id="gRead4">0/34</span>
       </div>
+      <div class="tower-gauge" id="towerGauge5" style="display:none;">
+        <span class="tower-label">Crown</span>
+        <svg class="tower-svg" viewBox="0 0 64 38" width="64" height="38" aria-hidden="true">
+          <path d="M 8 32 A 24 24 0 0 1 56 32" fill="none" stroke="rgba(255,224,150,0.16)" stroke-width="5" stroke-linecap="round" />
+          <line id="gTarget5" x1="32" y1="6" x2="32" y2="14" stroke="#72d6ce" stroke-width="2.2" stroke-linecap="round" transform="rotate(0 32 32)" />
+          <g id="gNeedle5" transform="rotate(-90 32 32)">
+            <line x1="32" y1="32" x2="32" y2="12" stroke="#fff3c4" stroke-width="2" stroke-linecap="round" />
+          </g>
+          <circle cx="32" cy="32" r="2.8" fill="#f2a42f" />
+        </svg>
+        <span class="tower-readout" id="gRead5">0/32</span>
+      </div>
     </aside>
 
     <!-- Bottom Rotor Mechanism Selector + Resonance Meter -->
@@ -411,6 +423,20 @@
                 <span class="level-mult">4.0×</span>
               </div>
               <div class="level-meter" aria-label="Difficulty 7 of 7">
+                <span class="is-lit"></span><span class="is-lit"></span><span class="is-lit"></span>
+              </div>
+            </button>
+
+            <button class="level-card" type="button" data-level="7" role="radio" aria-checked="false">
+              <div class="level-card-head">
+                <span class="level-num">VIII</span>
+                <div class="level-meta">
+                  <span class="level-name">Wind Network</span>
+                  <span class="level-sub">6 towers · Water · Resin · All sync</span>
+                </div>
+                <span class="level-mult">5.0×</span>
+              </div>
+              <div class="level-meter" aria-label="Difficulty 8 of 8">
                 <span class="is-lit"></span><span class="is-lit"></span><span class="is-lit"></span>
               </div>
             </button>
