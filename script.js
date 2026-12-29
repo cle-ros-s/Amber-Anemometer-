@@ -34,21 +34,25 @@
     document.getElementById("towerGauge0"),
     document.getElementById("towerGauge1"),
     document.getElementById("towerGauge2"),
+    document.getElementById("towerGauge3"),
   ];
   const gNeedles = [
     document.getElementById("gNeedle0"),
     document.getElementById("gNeedle1"),
     document.getElementById("gNeedle2"),
+    document.getElementById("gNeedle3"),
   ];
   const gTargets = [
     document.getElementById("gTarget0"),
     document.getElementById("gTarget1"),
     document.getElementById("gTarget2"),
+    document.getElementById("gTarget3"),
   ];
   const gReads = [
     document.getElementById("gRead0"),
     document.getElementById("gRead1"),
     document.getElementById("gRead2"),
+    document.getElementById("gRead3"),
   ];
   const rotorSelector = document.getElementById("rotorSelector");
   const rotorBtns = document.querySelectorAll(".rotor-btn");
@@ -709,6 +713,18 @@
       waterRiseRate: 2.8,
       idleSpin: 3.4,
     },
+    {
+      id: 3,
+      name: "Resin Drops",
+      short: "4 · Resin",
+      isLevel4: true,
+      speedMult: 1.4,
+      gustRateMult: 0.76,
+      shardRateMult: 0.7,
+      scoreMult: 2.5,
+      waterRiseRate: 2.6,
+      idleSpin: 3.8,
+    },
   ];
 
   const state = {
@@ -747,8 +763,8 @@
     pointerActive: false,
 
     // Tower wind speed gauges (Current vs Target kt for Cups, Vane, Louver)
-    towerCurrent: [12, 12, 12],
-    towerTargets: [28, 32, 24],
+    towerCurrent: [12, 12, 12, 12],
+    towerTargets: [28, 32, 24, 30],
     equalizeCooldown: 0,
     allEqualized: false,
     items: [],
@@ -807,9 +823,10 @@
     windGaugeArc.style.strokeDashoffset = String(WIND_ARC_LEN * (1 - windRatio));
     windGaugeNeedle.setAttribute("transform", `rotate(${-90 + windRatio * 180} 58 56)`);
 
-    // Update Tower Wind Gauges (2 towers in Level 1 First Breeze, 3 in later levels)
-    const isTut = !!getCurrentLevel().isTutorial;
-    const totalTowers = isTut ? 2 : 3;
+    // Update Tower Wind Gauges (2 in Level 1, 3 in Levels 2-3, 4 in Level 4)
+    const curLvl = getCurrentLevel();
+    const isTut = !!curLvl.isTutorial;
+    const totalTowers = isTut ? 2 : curLvl.isLevel4 ? 4 : 3;
     let syncedCount = 0;
     for (let i = 0; i < totalTowers; i++) {
       const cur = clamp(state.towerCurrent[i], 0, 60);
@@ -879,14 +896,16 @@
     const isTut = !!lvl.isTutorial;
     const isLvl2 = !!lvl.isLevel2;
     const isLvl3 = !!lvl.isLevel3;
+    const isLvl4 = !!lvl.isLevel4;
     hud.classList.toggle("is-visible", visible);
     waterHud.classList.toggle("is-visible", visible && !isTut);
     gaugeRack.classList.toggle("is-visible", visible);
     towerEls[2].style.display = isTut ? "none" : "";
+    towerEls[3].style.display = isLvl4 ? "" : "none";
     rotorBtns[1].style.display = isTut ? "none" : "";
     rotorBtns[2].style.display = isTut || isLvl2 ? "none" : "";
     rotorSelector.classList.toggle("is-visible", visible);
-    tutorialBanner.classList.toggle("is-visible", visible && (isTut || isLvl2 || isLvl3));
+    tutorialBanner.classList.toggle("is-visible", visible && (isTut || isLvl2 || isLvl3 || isLvl4));
     if (isTut) {
       tutorialBanner.innerHTML =
         '<strong>First Breeze:</strong> Drag the <em>Cup Rotor</em> (or press <em>A / D</em>) until both tower gauges match!';
@@ -896,6 +915,9 @@
     } else if (isLvl3) {
       tutorialBanner.innerHTML =
         '<strong>Rising Waters:</strong> Adjust all <em>3 rotors</em> before the tide submerges lower levers!';
+    } else if (isLvl4) {
+      tutorialBanner.innerHTML =
+        '<strong>Resin Drops:</strong> Dodge falling resin &amp; equalize all <em>4 tower gauges</em> to win!';
     }
     if (!visible) waterWarning.classList.remove("is-visible");
     burstWrap.classList.toggle("is-visible", visible && !isTut);
@@ -1003,11 +1025,13 @@
     state.waterLevel = lvl.isTutorial ? 0 : lvl.isLevel3 ? 32 : 22;
     state.waterRiseTimer = 10;
     state.towerTargets = lvl.isTutorial
-      ? [24, 24, 24]
+      ? [24, 24, 24, 24]
       : lvl.isLevel2
-      ? [26, 34, 20]
-      : [28, 32, 24];
-    state.towerCurrent = [8, 8, 8];
+      ? [26, 34, 20, 30]
+      : lvl.isLevel4
+      ? [24, 30, 22, 28]
+      : [28, 32, 24, 30];
+    state.towerCurrent = [8, 8, 8, 8];
     state.equalizeCooldown = 0;
     state.allEqualized = false;
     state.spinSpeed = lvl.idleSpin;
@@ -1296,12 +1320,14 @@
       state.towerCurrent[0] = lerp(state.towerCurrent[0], t0Target, Math.min(1, dt * 4));
       state.towerCurrent[1] = lerp(state.towerCurrent[1], t1Target, Math.min(1, dt * 4));
       state.towerCurrent[2] = lerp(state.towerCurrent[2], t2Target, Math.min(1, dt * 4));
+      const t3Target = clamp((t0Target + t1Target + t2Target) / 3, 0, 60);
+      state.towerCurrent[3] = lerp(state.towerCurrent[3], t3Target, Math.min(1, dt * 4));
 
       if (state.equalizeCooldown > 0) {
         state.equalizeCooldown -= dt;
       } else if (state.mode === "playing" && state.allEqualized) {
-        if (curLvl.isLevel2 && state.elapsed > 0.8) {
-          state.score += 300;
+        if ((curLvl.isLevel2 || curLvl.isLevel4) && state.elapsed > 0.8) {
+          state.score += curLvl.isLevel4 ? 400 : 300;
           completeLevel();
           return;
         }
@@ -1416,7 +1442,7 @@
     if (!lvl.isTutorial && state.mode === "playing") {
       state.resinTimer -= dt;
       if (state.resinTimer <= 0) {
-        state.resinTimer = (lvl.isLevel3 ? 3.6 : 5.2) * rand(0.75, 1.2);
+        state.resinTimer = (lvl.isLevel4 ? 2.3 : lvl.isLevel3 ? 3.6 : 5.2) * rand(0.75, 1.2);
         const dropX = view.cx + rand(-view.outerRadius * 1.05, view.outerRadius * 1.05);
         state.resinDrops.push({
           x: dropX,
