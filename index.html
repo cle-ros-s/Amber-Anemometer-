@@ -95,6 +95,11 @@
       </div>
     </header>
 
+    <!-- Level 1 Tutorial Instruction Banner (Phase 8) -->
+    <div class="tutorial-banner" id="tutorialBanner" role="status" aria-live="polite">
+      <strong>First Breeze:</strong> Drag the <em>Cup Rotor</em> (or press <em>A / D</em>) until both tower gauges match!
+    </div>
+
     <!-- Left Water Level Indicator -->
     <aside class="water-hud" id="waterHud" aria-label="Cavern water level indicator">
       <span class="water-hud-label">Water</span>
@@ -221,7 +226,7 @@
 
           <div class="selected-badge anim-stagger" style="--delay: 0.26s" id="selectedLevelBadge">
             <span>Selected:</span>
-            <strong id="selectedLevelText">Level 1 · Gentle Drift</strong>
+            <strong id="selectedLevelText">Level 1 · First Breeze</strong>
           </div>
 
           <nav class="menu-actions" aria-label="Main menu">
@@ -282,8 +287,8 @@
               <div class="level-card-head">
                 <span class="level-num">I</span>
                 <div class="level-meta">
-                  <span class="level-name">Gentle Drift</span>
-                  <span class="level-sub">Calm breeze · Forgiving shards</span>
+                  <span class="level-name">First Breeze</span>
+                  <span class="level-sub">Tutorial · 2 towers · 1 rotor</span>
                 </div>
                 <span class="level-mult">1.0×</span>
               </div>
@@ -377,6 +382,29 @@
           <button class="primary-btn menu-btn--play" id="howStartBtn" type="button">
             <span>Got It — Play</span>
           </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Level Complete Overlay (Phase 8) -->
+    <section class="overlay" id="levelCompleteOverlay" role="dialog" aria-modal="true" aria-labelledby="completeTitle">
+      <div class="panel panel--compact">
+        <p class="eyebrow" id="completeLevelLabel">Level 1 · First Breeze</p>
+        <h2 id="completeTitle">Gauges Matched!</h2>
+        <div class="stats-grid">
+          <div class="stat-card">
+            <span class="stat-label">Time</span>
+            <span class="stat-value" id="completeTime">00:00</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Score</span>
+            <span class="stat-value" id="completeScore">0</span>
+          </div>
+        </div>
+        <div class="over-actions">
+          <button class="primary-btn" id="nextLevelBtn" type="button">Next Level</button>
+          <button class="menu-btn" id="completeReplayBtn" type="button">Replay Level</button>
+          <button class="menu-btn" id="completeHomeBtn" type="button">Main Menu</button>
         </div>
       </div>
     </section>

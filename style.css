@@ -398,6 +398,44 @@ body {
   width: min(360px, 100%);
 }
 
+/* Level 1 Tutorial Banner */
+.tutorial-banner {
+  position: absolute;
+  top: clamp(92px, 15vh, 118px);
+  left: 50%;
+  transform: translateX(-50%) translateY(-10px);
+  max-width: min(500px, 86vw);
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: var(--glass-bg);
+  border: 1px solid rgba(247, 193, 90, 0.5);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: var(--amber-100);
+  font-size: clamp(11.5px, 1.4vw, 13px);
+  text-align: center;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.3s ease, transform 0.3s ease;
+  z-index: 6;
+}
+
+.tutorial-banner.is-visible {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+.tutorial-banner strong {
+  color: var(--amber-300);
+}
+
+.tutorial-banner em {
+  color: #fff3c4;
+  font-style: normal;
+  font-weight: 600;
+}
+
 .cup-dots {
   display: flex;
   align-items: center;

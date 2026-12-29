@@ -19,6 +19,14 @@
   const waterHud = document.getElementById("waterHud");
   const waterFill = document.getElementById("waterFill");
   const waterValue = document.getElementById("waterValue");
+  const tutorialBanner = document.getElementById("tutorialBanner");
+  const levelCompleteOverlay = document.getElementById("levelCompleteOverlay");
+  const completeLevelLabel = document.getElementById("completeLevelLabel");
+  const completeTime = document.getElementById("completeTime");
+  const completeScore = document.getElementById("completeScore");
+  const nextLevelBtn = document.getElementById("nextLevelBtn");
+  const completeReplayBtn = document.getElementById("completeReplayBtn");
+  const completeHomeBtn = document.getElementById("completeHomeBtn");
   const windTargetLabel = document.getElementById("windTargetLabel");
   const gaugeRack = document.getElementById("gaugeRack");
   const towerEls = [
@@ -666,14 +674,15 @@
   const LEVELS = [
     {
       id: 0,
-      name: "Gentle Drift",
-      short: "1 · Drift",
+      name: "First Breeze",
+      short: "1 · Breeze",
+      isTutorial: true,
       speedMult: 0.9,
       gustRateMult: 1.0,
-      shardRateMult: 1.25,
+      shardRateMult: 99,
       scoreMult: 1.0,
-      waterRiseRate: 1.55,
-      idleSpin: 2.3,
+      waterRiseRate: 0,
+      idleSpin: 2.0,
     },
     {
       id: 1,
@@ -791,9 +800,11 @@
     windGaugeArc.style.strokeDashoffset = String(WIND_ARC_LEN * (1 - windRatio));
     windGaugeNeedle.setAttribute("transform", `rotate(${-90 + windRatio * 180} 58 56)`);
 
-    // Update all 3 Tower Wind Gauges
+    // Update Tower Wind Gauges (2 towers in Level 1 First Breeze, 3 in later levels)
+    const isTut = !!getCurrentLevel().isTutorial;
+    const totalTowers = isTut ? 2 : 3;
     let syncedCount = 0;
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < totalTowers; i++) {
       const cur = clamp(state.towerCurrent[i], 0, 60);
       const tgt = clamp(state.towerTargets[i], 0, 60);
       const curAngle = -90 + (cur / 60) * 180;
@@ -805,7 +816,7 @@
       towerEls[i].classList.toggle("is-equalized", isEq);
       if (isEq) syncedCount++;
     }
-    state.allEqualized = syncedCount === 3;
+    state.allEqualized = syncedCount === totalTowers;
     gaugeRack.classList.toggle("is-all-synced", state.allEqualized);
 
     timerValue.textContent = formatTime(state.elapsed);
@@ -836,11 +847,35 @@
   }
 
   function setHudVisible(visible) {
+    const isTut = !!getCurrentLevel().isTutorial;
     hud.classList.toggle("is-visible", visible);
-    waterHud.classList.toggle("is-visible", visible);
+    waterHud.classList.toggle("is-visible", visible && !isTut);
     gaugeRack.classList.toggle("is-visible", visible);
+    towerEls[2].style.display = isTut ? "none" : "";
+    rotorBtns[1].style.display = isTut ? "none" : "";
+    rotorBtns[2].style.display = isTut ? "none" : "";
     rotorSelector.classList.toggle("is-visible", visible);
-    burstWrap.classList.toggle("is-visible", visible);
+    tutorialBanner.classList.toggle("is-visible", visible && isTut);
+    burstWrap.classList.toggle("is-visible", visible && !isTut);
+  }
+
+  function completeLevel() {
+    const lvl = getCurrentLevel();
+    state.mode = "gameover";
+    if (Math.floor(state.score) > state.best) {
+      state.best = Math.floor(state.score);
+      saveBestScore(state.best);
+    }
+    completeLevelLabel.textContent = `Level ${state.levelIndex + 1} · ${lvl.name}`;
+    completeTime.textContent = formatTime(state.elapsed);
+    completeScore.textContent = String(Math.floor(state.score));
+    nextLevelBtn.style.display = state.levelIndex < LEVELS.length - 1 ? "" : "none";
+
+    audio.playBurst();
+    spawnParticles(view.cx, view.cy, 28, "#72d6ce", 70, 240, 2.2, 5, 0.35, 0.8);
+    syncPauseButton();
+    setHudVisible(false);
+    levelCompleteOverlay.classList.add("is-visible");
   }
 
   function togglePause() {
@@ -904,6 +939,7 @@
     syncPauseButton();
     setHudVisible(false);
     pauseOverlay.classList.remove("is-visible");
+    levelCompleteOverlay.classList.remove("is-visible");
     gameOverOverlay.classList.remove("is-visible");
     showMenuPanel("main");
     titleOverlay.classList.add("is-visible");
@@ -919,8 +955,13 @@
     state.comboTimer = 0;
     state.caught = 0;
     state.resonance = 0;
-    state.waterLevel = 22;
+    state.waterLevel = lvl.isTutorial ? 0 : 22;
+    state.towerTargets = lvl.isTutorial ? [24, 24, 24] : [28, 32, 24];
+    state.towerCurrent = [8, 8, 8];
+    state.equalizeCooldown = 0;
+    state.allEqualized = false;
     state.spinSpeed = lvl.idleSpin;
+    selectRotor(lvl.isTutorial ? 0 : 1, false);
     state.peakKnots = 0;
     state.windKnots = 0;
     state.cupFlash = 0;
@@ -943,6 +984,7 @@
 
     titleOverlay.classList.remove("is-visible");
     pauseOverlay.classList.remove("is-visible");
+    levelCompleteOverlay.classList.remove("is-visible");
     gameOverOverlay.classList.remove("is-visible");
     setHudVisible(true);
   }
@@ -1184,28 +1226,40 @@
     }
 
     // Update tower gauge currents from connected rotor mechanics
-    const t0Target = clamp(Math.abs(state.spinSpeed) * 2.4 + windAlign * 10, 0, 60);
-    const t1Target = clamp(state.windKnots * 0.65 + (1 - Math.abs(Math.sin(state.ringAngle))) * 14, 0, 60);
-    const t2Target = clamp(windAlign * 34 + Math.abs(state.outerVel) * 3.5 + 8, 0, 60);
-    state.towerCurrent[0] = lerp(state.towerCurrent[0], t0Target, Math.min(1, dt * 4));
-    state.towerCurrent[1] = lerp(state.towerCurrent[1], t1Target, Math.min(1, dt * 4));
-    state.towerCurrent[2] = lerp(state.towerCurrent[2], t2Target, Math.min(1, dt * 4));
+    const curLvl = getCurrentLevel();
+    if (curLvl.isTutorial) {
+      const cupSpeed = clamp(Math.abs(state.spinSpeed) * 2.4, 0, 60);
+      state.towerCurrent[0] = lerp(state.towerCurrent[0], cupSpeed, Math.min(1, dt * 4));
+      state.towerCurrent[1] = lerp(state.towerCurrent[1], cupSpeed, Math.min(1, dt * 4));
+      if (state.mode === "playing" && state.allEqualized && state.elapsed > 0.6) {
+        state.score += 200;
+        completeLevel();
+        return;
+      }
+    } else {
+      const t0Target = clamp(Math.abs(state.spinSpeed) * 2.4 + windAlign * 10, 0, 60);
+      const t1Target = clamp(state.windKnots * 0.65 + (1 - Math.abs(Math.sin(state.ringAngle))) * 14, 0, 60);
+      const t2Target = clamp(windAlign * 34 + Math.abs(state.outerVel) * 3.5 + 8, 0, 60);
+      state.towerCurrent[0] = lerp(state.towerCurrent[0], t0Target, Math.min(1, dt * 4));
+      state.towerCurrent[1] = lerp(state.towerCurrent[1], t1Target, Math.min(1, dt * 4));
+      state.towerCurrent[2] = lerp(state.towerCurrent[2], t2Target, Math.min(1, dt * 4));
 
-    if (state.equalizeCooldown > 0) {
-      state.equalizeCooldown -= dt;
-    } else if (state.mode === "playing" && state.allEqualized) {
-      state.equalizeCooldown = 4.5;
-      state.score += 250;
-      state.waterLevel = Math.max(6, state.waterLevel - 20);
-      audio.playBurst();
-      spawnParticles(view.cx, view.cy, 22, "#72d6ce", 70, 220, 2, 4.5, 0.3, 0.7);
-      spawnFloatingText(view.cx, view.cy - view.rotorRadius * 1.4, "GAUGES EQUALIZED +250", "#b7fff8");
-      // Shift to a fresh set of target wind speeds
-      state.towerTargets = [
-        Math.round(rand(16, 40)),
-        Math.round(rand(16, 40)),
-        Math.round(rand(14, 38)),
-      ];
+      if (state.equalizeCooldown > 0) {
+        state.equalizeCooldown -= dt;
+      } else if (state.mode === "playing" && state.allEqualized) {
+        state.equalizeCooldown = 4.5;
+        state.score += 250;
+        state.waterLevel = Math.max(6, state.waterLevel - 20);
+        audio.playBurst();
+        spawnParticles(view.cx, view.cy, 22, "#72d6ce", 70, 220, 2, 4.5, 0.3, 0.7);
+        spawnFloatingText(view.cx, view.cy - view.rotorRadius * 1.4, "GAUGES EQUALIZED +250", "#b7fff8");
+        // Shift to a fresh set of target wind speeds
+        state.towerTargets = [
+          Math.round(rand(16, 40)),
+          Math.round(rand(16, 40)),
+          Math.round(rand(14, 38)),
+        ];
+      }
     }
 
     state.windKnots = clamp((Math.abs(state.spinSpeed) - 0.8) * 3.8 + windAlign * 14, 0, 120);
@@ -1935,7 +1989,7 @@
   }
 
   function drawCavernWater() {
-    if (state.mode === "title") return;
+    if (state.mode === "title" || getCurrentLevel().isTutorial) return;
     const w = view.width;
     const h = view.height;
     const maxWaterH = h * 0.16;
@@ -2232,6 +2286,12 @@
   hudHomeBtn.addEventListener("click", returnToMenu);
   pauseHomeBtn.addEventListener("click", returnToMenu);
   overMenuBtn.addEventListener("click", returnToMenu);
+  completeHomeBtn.addEventListener("click", returnToMenu);
+  completeReplayBtn.addEventListener("click", startGame);
+  nextLevelBtn.addEventListener("click", () => {
+    selectLevel(Math.min(state.levelIndex + 1, LEVELS.length - 1));
+    startGame();
+  });
 
   levelSelectBtn.addEventListener("click", () => {
     audio.unlock();
