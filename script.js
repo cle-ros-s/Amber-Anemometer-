@@ -125,6 +125,7 @@
   // -------------------------------------------------------------------------
   const TWO_PI = Math.PI * 2;
   const BEST_STORAGE_KEY = "amber_anemometer_best_v1";
+  const PROGRESS_STORAGE_KEY = "amber_anemometer_progress_v1";
 
   const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
   const lerp = (a, b, t) => a + (b - a) * t;
@@ -164,6 +165,30 @@
       // Ignore storage errors in restricted contexts
     }
   }
+
+  function loadProgress() {
+    try {
+      const raw = localStorage.getItem(PROGRESS_STORAGE_KEY);
+      if (!raw) return { unlocked: 1, stars: {} };
+      const parsed = JSON.parse(raw);
+      return {
+        unlocked: clamp(Number(parsed.unlocked) || 1, 1, 10),
+        stars: parsed.stars && typeof parsed.stars === "object" ? parsed.stars : {},
+      };
+    } catch {
+      return { unlocked: 1, stars: {} };
+    }
+  }
+
+  function saveProgress(prog) {
+    try {
+      localStorage.setItem(PROGRESS_STORAGE_KEY, JSON.stringify(prog));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  const progress = loadProgress();
 
   // -------------------------------------------------------------------------
   // Procedural Web Audio (No external assets)
@@ -1056,6 +1081,13 @@
       state.best = Math.floor(state.score);
       saveBestScore(state.best);
     }
+    // Save progressive unlock + 1-3 stars based on remaining cups
+    const earnedStars = clamp(state.cups, 1, 3);
+    progress.stars[state.levelIndex] = Math.max(progress.stars[state.levelIndex] || 0, earnedStars);
+    progress.unlocked = Math.max(progress.unlocked, Math.min(LEVELS.length, state.levelIndex + 2));
+    saveProgress(progress);
+    syncLevelCards();
+
     completeLevelLabel.textContent = `Level ${state.levelIndex + 1} · ${lvl.name}`;
     completeTime.textContent = formatTime(state.elapsed);
     completeScore.textContent = String(Math.floor(state.score));
@@ -1098,17 +1130,45 @@
     howToMenuPanel.classList.toggle("is-active", panelName === "howto");
   }
 
+  function syncLevelCards() {
+    levelCards.forEach((card, idx) => {
+      const isLocked = idx + 1 > progress.unlocked;
+      const isSelected = idx === state.levelIndex;
+      const stars = clamp(Number(progress.stars[idx] || 0), 0, 3);
+      card.classList.toggle("is-locked", isLocked);
+      card.classList.toggle("is-selected", isSelected && !isLocked);
+      card.disabled = isLocked;
+      card.setAttribute("aria-checked", String(isSelected));
+      card.setAttribute("aria-disabled", String(isLocked));
+
+      let statusEl = card.querySelector(".level-stars, .level-lock-icon");
+      if (!statusEl) {
+        statusEl = document.createElement("span");
+        const head = card.querySelector(".level-card-head");
+        const mult = card.querySelector(".level-mult");
+        if (head && mult) head.insertBefore(statusEl, mult);
+      }
+      if (isLocked) {
+        statusEl.className = "level-lock-icon";
+        statusEl.textContent = "🔒";
+        statusEl.title = "Complete previous level to unlock";
+      } else {
+        statusEl.className = "level-stars";
+        statusEl.title = `${stars} of 3 stars`;
+        statusEl.innerHTML = [1, 2, 3]
+          .map((n) => `<span class="${n <= stars ? "is-earned" : ""}">★</span>`)
+          .join("");
+      }
+    });
+  }
+
   function selectLevel(index) {
-    const safeIdx = clamp(index, 0, LEVELS.length - 1);
+    const safeIdx = clamp(index, 0, Math.min(progress.unlocked - 1, LEVELS.length - 1));
     state.levelIndex = safeIdx;
     const lvl = LEVELS[safeIdx];
     selectedLevelText.textContent = `Level ${safeIdx + 1} · ${lvl.name}`;
     hudLevelValue.textContent = lvl.short;
-    levelCards.forEach((card, idx) => {
-      const active = idx === safeIdx;
-      card.classList.toggle("is-selected", active);
-      card.setAttribute("aria-checked", String(active));
-    });
+    syncLevelCards();
   }
 
   function returnToMenu() {
@@ -2660,8 +2720,9 @@
 
   levelCards.forEach((card) => {
     card.addEventListener("click", () => {
-      audio.unlock();
       const idx = parseInt(card.dataset.level || "0", 10);
+      if (idx + 1 > progress.unlocked) return;
+      audio.unlock();
       selectLevel(idx);
     });
   });
