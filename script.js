@@ -309,6 +309,94 @@
       osc.stop(now + 0.06);
     }
 
+    playClick() {
+      if (this.muted || !this.ctx || this.ctx.state !== "running") return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(680, now);
+      osc.frequency.exponentialRampToValueAtTime(420, now + 0.04);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.055, now + 0.005);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.048);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.052);
+    }
+
+    playRotorTurn() {
+      if (this.muted || !this.ctx || this.ctx.state !== "running") return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(190 + Math.random() * 60, now);
+      osc.frequency.exponentialRampToValueAtTime(120, now + 0.05);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.03, now + 0.006);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.06);
+    }
+
+    playWaterRise() {
+      if (this.muted || !this.ctx || this.ctx.state !== "running") return;
+      const now = this.ctx.currentTime;
+      [180, 240, 310].forEach((freq, i) => {
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, now + i * 0.07);
+        osc.frequency.exponentialRampToValueAtTime(freq * 1.45, now + i * 0.07 + 0.16);
+        gain.gain.setValueAtTime(0.001, now + i * 0.07);
+        gain.gain.linearRampToValueAtTime(0.05, now + i * 0.07 + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.07 + 0.2);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now + i * 0.07);
+        osc.stop(now + i * 0.07 + 0.22);
+      });
+    }
+
+    playResinFall() {
+      if (this.muted || !this.ctx || this.ctx.state !== "running") return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(440, now);
+      osc.frequency.exponentialRampToValueAtTime(160, now + 0.18);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.05, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.22);
+    }
+
+    playLevelComplete() {
+      if (this.muted || !this.ctx || this.ctx.state !== "running") return;
+      const now = this.ctx.currentTime;
+      [392.0, 493.88, 587.33, 783.99].forEach((freq, i) => {
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(freq, now + i * 0.09);
+        gain.gain.setValueAtTime(0.001, now + i * 0.09);
+        gain.gain.linearRampToValueAtTime(0.08, now + i * 0.09 + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.09 + 0.45);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now + i * 0.09);
+        osc.stop(now + i * 0.09 + 0.48);
+      });
+    }
+
     playHit() {
       if (this.muted || !this.ctx || this.ctx.state !== "running") return;
       const now = this.ctx.currentTime;
@@ -1093,7 +1181,7 @@
     completeScore.textContent = String(Math.floor(state.score));
     nextLevelBtn.style.display = state.levelIndex < LEVELS.length - 1 ? "" : "none";
 
-    audio.playBurst();
+    audio.playLevelComplete();
     spawnParticles(view.cx, view.cy, 28, "#72d6ce", 70, 240, 2.2, 5, 0.35, 0.8);
     syncPauseButton();
     setHudVisible(false);
@@ -1611,6 +1699,7 @@
         state.waterRiseTimer = lvl.isLevel9 ? 6 : lvl.isLevel5 || lvl.isLevel6 || lvl.isLevel8 ? 7 : 10;
         const surge = lvl.isLevel9 ? 16 : lvl.isLevel5 ? 14 : lvl.isLevel2 ? 10 : 12;
         state.waterLevel = clamp(state.waterLevel + surge, 0, 100);
+        audio.playWaterRise();
         spawnFloatingText(view.cx, view.height * 0.72, `WATER RISING +${surge}%`, "#7fd0ff");
       }
     }
@@ -1675,6 +1764,7 @@
         if (rd.warnTimer <= 0) {
           rd.phase = "fall";
           rd.vy = (rd.pattern === "fast" ? 190 : 90) * view.scale;
+          audio.playResinFall();
         }
         continue;
       }
@@ -2607,8 +2697,9 @@
       state.outerVel = angVel * 0.45;
     }
 
-    // Subtle spark feedback while actively rotating a rotor
+    // Subtle spark & rotation click feedback while actively rotating a rotor
     if (Math.abs(delta) > 0.045) {
+      if (Math.random() < 0.25) audio.playRotorTurn();
       const r = state.selectedRotor === 0
         ? view.rotorRadius
         : state.selectedRotor === 1
@@ -2737,6 +2828,14 @@
 
   muteBtn.addEventListener("click", () => audio.toggleMute());
   menuMuteBtn.addEventListener("click", () => audio.toggleMute());
+
+  document.addEventListener("click", (e) => {
+    const btn = e.target.closest("button");
+    if (btn && !btn.disabled && btn.id !== "muteBtn" && btn.id !== "menuMuteBtn") {
+      audio.unlock();
+      audio.playClick();
+    }
+  });
 
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) {
