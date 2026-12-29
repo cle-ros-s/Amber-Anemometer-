@@ -35,24 +35,28 @@
     document.getElementById("towerGauge1"),
     document.getElementById("towerGauge2"),
     document.getElementById("towerGauge3"),
+    document.getElementById("towerGauge4"),
   ];
   const gNeedles = [
     document.getElementById("gNeedle0"),
     document.getElementById("gNeedle1"),
     document.getElementById("gNeedle2"),
     document.getElementById("gNeedle3"),
+    document.getElementById("gNeedle4"),
   ];
   const gTargets = [
     document.getElementById("gTarget0"),
     document.getElementById("gTarget1"),
     document.getElementById("gTarget2"),
     document.getElementById("gTarget3"),
+    document.getElementById("gTarget4"),
   ];
   const gReads = [
     document.getElementById("gRead0"),
     document.getElementById("gRead1"),
     document.getElementById("gRead2"),
     document.getElementById("gRead3"),
+    document.getElementById("gRead4"),
   ];
   const rotorSelector = document.getElementById("rotorSelector");
   const rotorBtns = document.querySelectorAll(".rotor-btn");
@@ -737,6 +741,18 @@
       waterRiseRate: 3.2,
       idleSpin: 4.1,
     },
+    {
+      id: 5,
+      name: "Flooded Controls",
+      short: "6 · Flooded",
+      isLevel6: true,
+      speedMult: 1.55,
+      gustRateMult: 0.7,
+      shardRateMult: 0.62,
+      scoreMult: 3.5,
+      waterRiseRate: 3.5,
+      idleSpin: 4.3,
+    },
   ];
 
   const state = {
@@ -775,8 +791,8 @@
     pointerActive: false,
 
     // Tower wind speed gauges (Current vs Target kt for Cups, Vane, Louver)
-    towerCurrent: [12, 12, 12, 12],
-    towerTargets: [28, 32, 24, 30],
+    towerCurrent: [12, 12, 12, 12, 12],
+    towerTargets: [28, 32, 24, 30, 34],
     equalizeCooldown: 0,
     allEqualized: false,
     items: [],
@@ -838,7 +854,7 @@
     // Update Tower Wind Gauges (2 in Level 1, 3 in Levels 2-3, 4 in Level 4)
     const curLvl = getCurrentLevel();
     const isTut = !!curLvl.isTutorial;
-    const totalTowers = isTut ? 2 : curLvl.isLevel4 || curLvl.isLevel5 ? 4 : 3;
+    const totalTowers = isTut ? 2 : curLvl.isLevel6 ? 5 : curLvl.isLevel4 || curLvl.isLevel5 ? 4 : 3;
     let syncedCount = 0;
     for (let i = 0; i < totalTowers; i++) {
       const cur = clamp(state.towerCurrent[i], 0, 60);
@@ -910,15 +926,17 @@
     const isLvl3 = !!lvl.isLevel3;
     const isLvl4 = !!lvl.isLevel4;
     const isLvl5 = !!lvl.isLevel5;
+    const isLvl6 = !!lvl.isLevel6;
     hud.classList.toggle("is-visible", visible);
     waterHud.classList.toggle("is-visible", visible && !isTut);
     gaugeRack.classList.toggle("is-visible", visible);
     towerEls[2].style.display = isTut ? "none" : "";
-    towerEls[3].style.display = isLvl4 || isLvl5 ? "" : "none";
+    towerEls[3].style.display = isLvl4 || isLvl5 || isLvl6 ? "" : "none";
+    towerEls[4].style.display = isLvl6 ? "" : "none";
     rotorBtns[1].style.display = isTut ? "none" : "";
     rotorBtns[2].style.display = isTut || isLvl2 ? "none" : "";
     rotorSelector.classList.toggle("is-visible", visible);
-    tutorialBanner.classList.toggle("is-visible", visible && (isTut || isLvl2 || isLvl3 || isLvl4 || isLvl5));
+    tutorialBanner.classList.toggle("is-visible", visible && (isTut || isLvl2 || isLvl3 || isLvl4 || isLvl5 || isLvl6));
     if (isTut) {
       tutorialBanner.innerHTML =
         '<strong>First Breeze:</strong> Drag the <em>Cup Rotor</em> (or press <em>A / D</em>) until both tower gauges match!';
@@ -934,6 +952,9 @@
     } else if (isLvl5) {
       tutorialBanner.innerHTML =
         '<strong>Rotor Challenge:</strong> Fast water cycle — balance all <em>3 rotors</em> to sync all <em>4 towers</em>!';
+    } else if (isLvl6) {
+      tutorialBanner.innerHTML =
+        '<strong>Flooded Controls:</strong> High tide! Use upper wind paths to equalize all <em>5 tower gauges</em>!';
     }
     if (!visible) waterWarning.classList.remove("is-visible");
     burstWrap.classList.toggle("is-visible", visible && !isTut);
@@ -1038,18 +1059,20 @@
     state.comboTimer = 0;
     state.caught = 0;
     state.resonance = 0;
-    state.waterLevel = lvl.isTutorial ? 0 : lvl.isLevel3 ? 32 : 22;
-    state.waterRiseTimer = lvl.isLevel5 ? 7 : 10;
+    state.waterLevel = lvl.isTutorial ? 0 : lvl.isLevel6 ? 46 : lvl.isLevel3 ? 32 : 22;
+    state.waterRiseTimer = lvl.isLevel5 || lvl.isLevel6 ? 7 : 10;
     state.towerTargets = lvl.isTutorial
-      ? [24, 24, 24, 24]
+      ? [24, 24, 24, 24, 24]
       : lvl.isLevel2
-      ? [26, 34, 20, 30]
+      ? [26, 34, 20, 30, 34]
       : lvl.isLevel4
-      ? [24, 30, 22, 28]
+      ? [24, 30, 22, 28, 34]
       : lvl.isLevel5
-      ? [28, 36, 24, 30]
-      : [28, 32, 24, 30];
-    state.towerCurrent = [8, 8, 8, 8];
+      ? [28, 36, 24, 30, 34]
+      : lvl.isLevel6
+      ? [32, 38, 22, 30, 34]
+      : [28, 32, 24, 30, 34];
+    state.towerCurrent = [8, 8, 8, 8, 8];
     state.equalizeCooldown = 0;
     state.allEqualized = false;
     state.spinSpeed = lvl.idleSpin;
@@ -1340,12 +1363,14 @@
       state.towerCurrent[2] = lerp(state.towerCurrent[2], t2Target, Math.min(1, dt * 4));
       const t3Target = clamp((t0Target + t1Target + t2Target) / 3, 0, 60);
       state.towerCurrent[3] = lerp(state.towerCurrent[3], t3Target, Math.min(1, dt * 4));
+      const t4Target = clamp(t3Target * 0.85 + windAlign * 12, 0, 60);
+      state.towerCurrent[4] = lerp(state.towerCurrent[4], t4Target, Math.min(1, dt * 4));
 
       if (state.equalizeCooldown > 0) {
         state.equalizeCooldown -= dt;
       } else if (state.mode === "playing" && state.allEqualized) {
-        if ((curLvl.isLevel2 || curLvl.isLevel4 || curLvl.isLevel5) && state.elapsed > 0.8) {
-          state.score += curLvl.isLevel5 ? 500 : curLvl.isLevel4 ? 400 : 300;
+        if ((curLvl.isLevel2 || curLvl.isLevel4 || curLvl.isLevel5 || curLvl.isLevel6) && state.elapsed > 0.8) {
+          state.score += curLvl.isLevel6 ? 600 : curLvl.isLevel5 ? 500 : curLvl.isLevel4 ? 400 : 300;
           completeLevel();
           return;
         }
