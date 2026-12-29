@@ -1025,20 +1025,26 @@
 
     state.time += dt;
 
-    // Animate ambient dust motes & wind ribbons regardless of mode
-    const windBoost = 1 + clamp(state.spinSpeed / 16, 0, 2.2);
+    // Animate ambient dust motes & wind ribbons steered by rotor direction
+    const spinDir = state.spinSpeed >= 0 ? 1 : -1;
+    const windBoost = 1 + clamp(Math.abs(state.spinSpeed) / 16, 0, 2.2);
+    const windBiasY = Math.sin(state.ringAngle) * 0.45 + Math.sin(state.outerAngle) * 0.25;
     for (const m of motes) {
-      m.x += m.vx * windBoost * dt;
-      m.y += (m.vy + Math.sin(state.time * 1.4 + m.phase) * 14) * dt;
+      m.x += m.vx * spinDir * windBoost * dt;
+      m.y += (m.vy + windBiasY * 42 + Math.sin(state.time * 1.4 + m.phase) * 14) * dt;
       if (m.x > view.width + 12) m.x = -12;
+      if (m.x < -12) m.x = view.width + 12;
       if (m.y < -12) m.y = view.height + 12;
       if (m.y > view.height + 12) m.y = -12;
     }
 
     for (const wr of windRibbons) {
-      wr.x += wr.speed * windBoost * dt;
-      if (wr.x - wr.len > view.width + 40) {
+      wr.x += wr.speed * spinDir * windBoost * dt;
+      if (spinDir > 0 && wr.x - wr.len > view.width + 40) {
         wr.x = -wr.len * 0.4;
+        wr.y = rand(view.height * 0.14, view.height * 0.86);
+      } else if (spinDir < 0 && wr.x + wr.len < -40) {
+        wr.x = view.width + wr.len * 0.4;
         wr.y = rand(view.height * 0.14, view.height * 0.86);
       }
     }
@@ -1189,6 +1195,30 @@
       const dy = it.y - view.cy;
       const dist = Math.hypot(dx, dy);
       const itemAngle = Math.atan2(dy, dx);
+
+      // Check collision with the Outer Brass Louver Baffle Fins (Mechanism 2)
+      const outerBand = 12 * view.scale;
+      if (it.kind === "shard" && dist <= view.outerRadius + outerBand && dist >= view.outerRadius - outerBand) {
+        let hitFin = false;
+        for (let f = 0; f < 4; f++) {
+          const finAngle = state.outerAngle + (f * Math.PI) / 2;
+          if (Math.abs(angleDiff(itemAngle, finAngle)) <= 0.24) {
+            hitFin = true;
+            break;
+          }
+        }
+        if (hitFin) {
+          state.score += 10;
+          state.resonance = Math.min(100, state.resonance + 4);
+          state.waterLevel = Math.max(6, state.waterLevel - 2);
+          state.shake = Math.max(state.shake, 3.2);
+          audio.playDeflect();
+          spawnParticles(it.x, it.y, 12, "#ffd166", 70, 210, 1.6, 3.4, 0.16, 0.42);
+          spawnFloatingText(it.x, it.y, "DEFLECTED", "#ffd97d");
+          state.items.splice(i, 1);
+          continue;
+        }
+      }
 
       // Check collision with the player's orbiting ring
       const ringBand = 16 * view.scale;
@@ -1378,15 +1408,31 @@
       ctx.stroke();
     }
 
-    // 4 carved amber louver baffle fins orbiting outer ring
+    // 4 carved amber louver baffle fins + mechanical pivot bearing nodes
     for (let i = 0; i < 4; i++) {
       const a = state.outerAngle + (i * Math.PI) / 2;
-      ctx.strokeStyle = isOuterSelected ? "#ffd97d" : "rgba(217, 148, 56, 0.5)";
-      ctx.lineWidth = (isOuterSelected ? 7 : 5) * view.scale;
+      ctx.strokeStyle = isOuterSelected ? "#ffd97d" : "rgba(217, 148, 56, 0.56)";
+      ctx.lineWidth = (isOuterSelected ? 7.5 : 5.5) * view.scale;
       ctx.lineCap = "round";
       ctx.beginPath();
       ctx.arc(cx, cy, outerR, a - 0.22, a + 0.22);
       ctx.stroke();
+
+      // Mechanical brass bearing connection node at each fin center
+      const nx = cx + Math.cos(a) * outerR;
+      const ny = cy + Math.sin(a) * outerR;
+      ctx.fillStyle = "#2b1206";
+      ctx.strokeStyle = isOuterSelected ? "#fff2bf" : "#d79844";
+      ctx.lineWidth = 1.8 * view.scale;
+      ctx.beginPath();
+      ctx.arc(nx, ny, 4.5 * view.scale, 0, TWO_PI);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#f2c179";
+      ctx.beginPath();
+      ctx.arc(nx, ny, 1.6 * view.scale, 0, TWO_PI);
+      ctx.fill();
     }
     ctx.restore();
 
@@ -1522,6 +1568,17 @@
       ctx.lineTo(rR * 0.88, 0);
       ctx.stroke();
 
+      // Machined brass collar flange connecting spoke to cup
+      if (cupAlive) {
+        ctx.fillStyle = "#c88636";
+        ctx.strokeStyle = "#ffe59a";
+        ctx.lineWidth = 1 * view.scale;
+        ctx.beginPath();
+        ctx.roundRect(rR * 0.56, -4 * view.scale, 9 * view.scale, 8 * view.scale, 2 * view.scale);
+        ctx.fill();
+        ctx.stroke();
+      }
+
       // Hemispherical anemometer wind cup
       const cupX = rR * 0.9;
       const cupR = rR * 0.29;
@@ -1544,10 +1601,17 @@
         ctx.stroke();
 
         // Darkened hollow rim inside the cup facing the wind
-        ctx.fillStyle = "rgba(84, 34, 6, 0.58)";
+        ctx.fillStyle = "rgba(84, 34, 6, 0.62)";
         ctx.beginPath();
-        ctx.ellipse(cupR * 0.08, 0, cupR * 0.22, cupR * 0.82, 0, 0, TWO_PI);
+        ctx.ellipse(cupR * 0.08, 0, cupR * 0.24, cupR * 0.82, 0, 0, TWO_PI);
         ctx.fill();
+
+        // Tiny specular highlight along outer cup curve
+        ctx.strokeStyle = "rgba(255, 248, 214, 0.65)";
+        ctx.lineWidth = 1.3 * view.scale;
+        ctx.beginPath();
+        ctx.arc(cupR * 0.08, -cupR * 0.08, cupR * 0.68, -0.65, 0.45);
+        ctx.stroke();
       } else {
         // Cracked stub when a cup is lost
         ctx.translate(rR * 0.84, 0);
